@@ -14,7 +14,7 @@ function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } ca
 // ---------- утилиты ----------
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = (n) => Math.round(n).toLocaleString('ru-RU') + ' ₸';
+const money = (n) => Math.round(n).toLocaleString('ru-RU') + '\u00a0₸';
 const num = (n, d = 0) => Number(n).toLocaleString('ru-RU', { maximumFractionDigits: d });
 const TODAY = isoDay(0);
 const fmtDate = (iso) => { const [y, m, d] = iso.split('-'); return `${d}.${m}`; };
@@ -471,7 +471,7 @@ ${S.payments.filter((p) => !p.approved && daysBetween(TODAY, p.date) <= 3).map((
 
 VIEWS.reports = () => {
   const date = sessionStorage.getItem('report-date') || addDays(TODAY, -1);
-  return header('Отчёты', 'Отчёт за вчера — каждое утро, без десяти звонков', `<input type="date" class="input" value="${date}" data-act="report-date"><button class="btn" data-act="copy-report">Скопировать</button><button class="btn" onclick="window.print()">Печать</button>`) + `
+  return header('Отчёты', 'Отчёт за вчера — каждое утро, без десяти звонков', `<input type="date" class="input" value="${date}" data-act="report-date"><button class="btn" data-act="copy-report">Скопировать</button>`) + `
   <section class="panel"><pre class="report" id="report">${esc(dailyReport(date))}</pre></section>`;
 };
 
@@ -479,20 +479,38 @@ VIEWS.reports = () => {
 function openDoc(kind, o) {
   const c = client(o.clientId), p = product(o.productId);
   const titles = { offer: 'Коммерческое предложение', invoice: 'Счёт на оплату', task: 'Заявка в цех' };
-  const w = window.open('', '_blank');
-  if (!w) { toast('Разрешите всплывающие окна для печати документов'); return; }
   const rec = Object.entries(p.recipe).map(([k, v]) => { const m = S.materials.find((x) => x.id === k); return `<tr><td>${m.name}</td><td>${num(v * o.qty, 2)} ${m.unit}</td></tr>`; }).join('');
-  w.document.write(`<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>${titles[kind]} ${o.num}</title>
-  <style>body{font:14px/1.5 system-ui,sans-serif;max-width:720px;margin:40px auto;color:#111}h1{font-size:22px}table{width:100%;border-collapse:collapse;margin:16px 0}td,th{border:1px solid #bbb;padding:6px 8px;text-align:left}.r{text-align:right}.muted{color:#666}</style></head><body>
-  <p class="muted">${S.company} · г. Алматы</p>
+  showDoc(`<p class="muted">${S.company} · г. Алматы</p>
   <h1>${titles[kind]} № ${o.num} от ${new Date().toLocaleDateString('ru-RU')}</h1>
   <p><b>${kind === 'task' ? 'Для заказа клиента' : 'Покупатель'}:</b> ${esc(c.name)}, ${esc(c.contact)}, ${esc(c.phone)}</p>
   ${kind === 'task' ? `<p><b>Дата отгрузки:</b> ${fmtDate(o.delivery)}</p><table><tr><th>Продукция</th><th>Количество</th></tr><tr><td>${p.name}</td><td>${num(o.qty)} ${p.unit}</td></tr></table><h3>Расход сырья по рецептуре</h3><table>${rec}</table><p>Мастер смены: ____________ Лаборант ОТК: ____________</p>`
   : `<table><tr><th>Наименование</th><th>Кол-во</th><th>Цена</th><th class="r">Сумма</th></tr><tr><td>${p.name}</td><td>${num(o.qty, 1)} ${p.unit} (~${Math.ceil(o.qty / p.perPallet)} подд.)</td><td>${money(o.price)}</td><td class="r">${money(total(o))}</td></tr><tr><td colspan="3" class="r"><b>Итого, в т.ч. НДС 12%</b></td><td class="r"><b>${money(total(o))}</b></td></tr></table>
   ${kind === 'offer' ? `<p>Предложение действительно 10 дней. Срок поставки — ${fmtDate(o.delivery)}. ${(S.fg[p.id] || 0) >= o.qty ? 'Продукция в наличии.' : 'Изготовление 3–4 дня (заливка, резка, автоклав).'} Упаковка — поддоны, термоусадочная плёнка. Оплата: отсрочка ${c.terms} дн.</p>` : `<p>Оплатить до ${fmtDate(addDays(TODAY, 3))}. Отгрузка после поступления оплаты.</p>`}
-  <p>Менеджер: ${esc(o.manager)} ____________</p>`}
-  <script>window.onload=()=>window.print()<\/script></body></html>`);
-  w.document.close();
+  <p>Менеджер: ${esc(o.manager)} ____________</p>`}`);
+}
+
+function showDoc(html) {
+  const el = document.createElement('div');
+  el.className = 'modal-bg doc-bg';
+  el.innerHTML = `<div class="doc">${html}<div class="actions no-print"><button class="btn" data-close>Закрыть</button><button class="btn primary" data-print>Печать / PDF</button></div></div>`;
+  document.body.appendChild(el);
+  document.body.classList.add('doc-open');
+  const close = () => { el.remove(); document.body.classList.remove('doc-open'); };
+  el.addEventListener('click', (e) => {
+    if (e.target === el || e.target.hasAttribute('data-close')) close();
+    if (e.target.hasAttribute('data-print')) { try { window.print(); } catch (err) { toast('Печать недоступна в этом окне'); } }
+  });
+}
+
+function confirmBox(text, onYes) {
+  const el = document.createElement('div');
+  el.className = 'modal-bg';
+  el.innerHTML = `<div class="modal"><p>${esc(text)}</p><div class="actions"><button class="btn" data-no>Отмена</button><button class="btn primary" data-yes>Да</button></div></div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', (e) => {
+    if (e.target === el || e.target.hasAttribute('data-no')) el.remove();
+    if (e.target.hasAttribute('data-yes')) { el.remove(); onYes(); }
+  });
 }
 
 // ---------- модальные окна ----------
@@ -513,15 +531,11 @@ function printShift() {
   const blocks = plan.filter((x) => x.p.unit === 'м³').reduce((s, x) => s + x.make, 0);
   const massifs = Math.ceil(blocks / S.massifM3);
   const need = materialNeed(plan.map((x) => ({ productId: x.p.id, qty: x.make })));
-  const w = window.open('', '_blank');
-  if (!w) { toast('Разрешите всплывающие окна для печати'); return; }
-  w.document.write(`<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>Сменное задание</title><style>body{font:14px/1.5 system-ui,sans-serif;max-width:720px;margin:40px auto}table{width:100%;border-collapse:collapse;margin:12px 0}td,th{border:1px solid #bbb;padding:6px 8px;text-align:left}</style></head><body>
-  <p>${S.company}</p><h1>Сменное задание на ${new Date().toLocaleDateString('ru-RU')}</h1>
+  showDoc(`<p>${S.company}</p><h1>Сменное задание на ${new Date().toLocaleDateString('ru-RU')}</h1>
   <table><tr><th>Продукция</th><th>Выпустить</th><th>Поддонов</th></tr>${plan.map((x) => `<tr><td>${x.p.name}</td><td>${num(x.make, 1)} ${x.p.unit}</td><td>${Math.ceil(x.make / x.p.perPallet)}</td></tr>`).join('') || '<tr><td colspan="3">Выпуск не требуется — всё есть на складе</td></tr>'}</table>
   <p><b>Массивов к заливке:</b> ${massifs} (по ${S.massifM3} м³) · <b>загрузок автоклава:</b> ${Math.ceil(massifs / S.autoclaveLoad)}</p>
   <h3>Сырьё по рецептуре</h3><table>${S.materials.filter((m) => need[m.id]).map((m) => `<tr><td>${m.name}</td><td>${num(need[m.id], 2)} ${m.unit}</td></tr>`).join('')}</table>
-  <p>Мастер смены: ____________ Лаборант ОТК: ____________</p><script>window.onload=()=>window.print()<\/script></body></html>`);
-  w.document.close();
+  <p>Мастер смены: ____________ Лаборант ОТК: ____________</p>`);
 }
 
 function newDeal() {
@@ -557,15 +571,20 @@ function receive() {
 // ---------- действия ----------
 function shipOrder(o) {
   const risk = clientOverdue(o.clientId);
-  if (risk && !confirm(`У клиента просрочка ${money(risk)}. Всё равно отгрузить?`)) return;
   const p = product(o.productId);
   const have = S.fg[p.id] || 0;
-  if (have < o.qty && !confirm(`На складе только ${num(have, 1)} ${p.unit} «${p.name}», а нужно ${num(o.qty, 1)}. Отгрузить то, что есть, и списать в ноль?`)) return;
-  const trucks = ['Фура 20 т', 'Фура 20 т (2)', 'Манипулятор', 'Самовывоз'];
-  o.status = 'shipped'; o.delivery = TODAY;
-  S.fg[p.id] = Math.max(0, have - o.qty);
-  S.shipments.push({ id: 's' + Date.now(), orderId: o.id, date: TODAY, truck: trucks[S.shipments.length % 4], qty: o.qty });
-  toast(`${o.num} отгружен: ${num(o.qty, 1)} ${p.unit}, ~${Math.ceil(o.qty / p.perPallet)} поддонов списано со склада ГП`);
+  const doShip = () => {
+    const trucks = ['Фура 20 т', 'Фура 20 т (2)', 'Манипулятор', 'Самовывоз'];
+    o.status = 'shipped'; o.delivery = TODAY;
+    S.fg[p.id] = Math.max(0, have - o.qty);
+    S.shipments.push({ id: 's' + Date.now(), orderId: o.id, date: TODAY, truck: trucks[S.shipments.length % 4], qty: o.qty });
+    save(); route();
+    toast(`${o.num} отгружен: ${num(o.qty, 1)} ${p.unit}, ~${Math.ceil(o.qty / p.perPallet)} поддонов списано со склада ГП`);
+  };
+  const warn = [];
+  if (risk) warn.push(`У клиента просрочка ${money(risk)}.`);
+  if (have < o.qty) warn.push(`На складе только ${num(have, 1)} ${p.unit} «${p.name}», а нужно ${num(o.qty, 1)}.`);
+  if (warn.length) confirmBox(warn.join(' ') + ' Всё равно отгрузить?', doShip); else doShip();
 }
 
 function recordOutput() {
@@ -598,12 +617,12 @@ document.addEventListener('click', (e) => {
     case 'deal-filter': sessionStorage.setItem('deal-filter', t.dataset.v); break;
     case 'advance': {
       const next = FLOW[FLOW.indexOf(o.status) + 1];
-      if (next === 'shipped') { shipOrder(o); break; }
+      if (next === 'shipped') { shipOrder(o); return; }
       if (next === 'paid') { S.cash += debt(o); o.paid = total(o); }
       o.status = next; toast(`${o.num}: ${STATUSES[next].label}`); break;
     }
     case 'to-shop': o.status = 'production'; toast(`${o.num} передан в цех`); break;
-    case 'ship': shipOrder(o); break;
+    case 'ship': shipOrder(o); return;
     case 'mark-paid': S.cash += debt(o); o.paid = total(o); o.status = 'paid'; toast(`Оплата по ${o.num} получена`); break;
     case 'doc': openDoc(t.dataset.doc, o); return;
     case 'open-chat': sessionStorage.setItem('chat', t.dataset.id); break;
@@ -617,10 +636,10 @@ document.addEventListener('click', (e) => {
       S.stockLog.push({ date: TODAY, name: m.name, unit: m.unit, qty, supplier: m.supplier, sum: qty * m.price });
       toast('Заказ поставщику создан, платёж добавлен в календарь'); break;
     }
-    case 'copy': navigator.clipboard?.writeText(t.dataset.text); toast('Скопировано'); return;
-    case 'copy-report': navigator.clipboard?.writeText($('#report').textContent); toast('Отчёт скопирован'); return;
+    case 'copy': copyText(t.dataset.text); return;
+    case 'copy-report': copyText($('#report').textContent); return;
     case 'print-shift': printShift(); return;
-    case 'reset': if (confirm('Сбросить все данные к демо-набору?')) { S = seedData(); save(); toast('Данные сброшены'); } break;
+    case 'reset': confirmBox('Сбросить все данные к демо-набору?', () => { S = seedData(); save(); route(); toast('Данные сброшены'); }); return;
     case 'toggle-nav': document.body.classList.toggle('nav-open'); return;
     case 'toggle-ai': $('#ai').classList.toggle('open'); $('#ai-input').focus(); return;
     default: return;
@@ -642,6 +661,10 @@ document.addEventListener('submit', (e) => {
     save(); route();
   }
 });
+
+function copyText(text) {
+  try { navigator.clipboard.writeText(text).then(() => toast('Скопировано'), () => toast('Не удалось скопировать')); } catch (e) { toast('Не удалось скопировать'); }
+}
 
 function toast(text) {
   document.querySelectorAll('.toast').forEach((t) => t.remove());

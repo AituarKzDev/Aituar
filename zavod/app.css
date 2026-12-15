@@ -88,3 +88,6 @@ tr:last-child td{border-bottom:0}
   main{padding:18px 14px 90px}.two,.chat-layout{grid-template-columns:1fr}
 }
 @media print{.sidebar,.topbar,.ai-fab,.ai-panel,.actions{display:none!important}body{display:block}}
+.doc{background:#fff;color:#111;border-radius:12px;padding:28px;width:min(760px,100%);max-height:92vh;overflow:auto}
+.doc h1{font-size:22px}.doc table{margin:12px 0}.doc td,.doc th{border:1px solid #bbb}.doc .r{text-align:right}
+@media print{body.doc-open>*:not(.doc-bg){display:none!important}.doc-bg{position:static;background:none;padding:0}.doc{max-height:none;padding:0}.no-print{display:none!important}}
