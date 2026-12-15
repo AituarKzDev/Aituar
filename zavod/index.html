@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ЗаводПульт — управление заводом газоблока</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="logo-mark">▣</span><div><b id="company">Завод</b><small>ЗаводПульт</small></div></div>
+    <nav id="nav"></nav>
+    <button class="reset" data-act="reset">Сбросить демо-данные</button>
+  </aside>
+  <div class="topbar"><button class="btn" data-act="toggle-nav" aria-label="Меню">☰</button><b>ЗаводПульт</b></div>
+  <main id="main"></main>
+
+  <button class="ai-fab" data-act="toggle-ai" aria-label="Ассистент">💬 Ассистент</button>
+  <div class="ai-panel" id="ai">
+    <div class="ai-head"><b>Ассистент завода</b><button class="link" data-act="toggle-ai">✕</button></div>
+    <div class="ai-log" id="ai-log"><div class="msg client"><div>Здравствуйте! Спросите про выручку, долги, склад газоблока, сырьё, деньги или попросите отчёт.</div></div></div>
+    <form id="ai-form" class="chat-form"><input id="ai-input" placeholder="Например: кто должен?" autocomplete="off"><button class="btn primary">→</button></form>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
