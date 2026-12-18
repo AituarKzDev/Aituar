@@ -1,29 +1,45 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ЗаводПульт — управление заводом газоблока</title>
-  <meta name="claude:search" content="Система управления заводом газобетонных блоков: сделки и документы, чаты с клиентами, производство с массивами и автоклавами, склад сырья и готовой продукции, снабжение, отгрузка, долги, прогноз денег, прибыль, зарплаты и ежедневный отчёт. Похожа на ERP или CRM для производства, с боковым меню, карточками показателей и таблицами. Работает на демо-данных.">
-  <link rel="stylesheet" href="app.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ЗаводПульт — завод газоблока</title>
+<meta name="claude:search" content="ЗаводПульт — программа управления заводом газобетонных блоков для всей команды: сделки с КП, счетами и накладными, клиенты и долги, переписка, план автоклавов, склад сырья и продукции, снабжение, отгрузки, деньги, прибыль, зарплаты и отчёты. Похожа на ERP или CRM для производства: боковое меню в виде линий метро, крупные выводы, графики и таблицы, помощник на Claude. Работает на демо-данных, свои данные загружаются из Excel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <aside class="sidebar">
-    <div class="brand"><span class="logo-mark">▣</span><div><b id="company">Завод</b><small>ЗаводПульт</small></div></div>
-    <nav id="nav"></nav>
-    <button class="reset" data-act="reset">Сбросить демо-данные</button>
-  </aside>
-  <div class="topbar"><button class="btn" data-act="toggle-nav" aria-label="Меню">☰</button><b>ЗаводПульт</b></div>
-  <main id="main"></main>
-
-  <button class="ai-fab" data-act="toggle-ai" aria-label="Ассистент">💬 Ассистент</button>
-  <div class="ai-panel" id="ai">
-    <div class="ai-head"><b>Ассистент завода</b><button class="link" data-act="toggle-ai">✕</button></div>
-    <div class="ai-log" id="ai-log"><div class="msg client"><div>Здравствуйте! Спросите про выручку, долги, склад газоблока, сырьё, деньги или попросите отчёт.</div></div></div>
-    <form id="ai-form" class="chat-form"><input id="ai-input" placeholder="Например: кто должен?" autocomplete="off"><button class="btn primary">→</button></form>
+<div class="app">
+  <aside class="side" id="side" aria-label="Меню"></aside>
+  <div class="scrim" aria-hidden="true"></div>
+  <div class="body">
+    <header class="top">
+      <button type="button" class="icon-btn menu" data-act="nav-toggle" aria-label="Меню"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16 M4 12h16 M4 17h16"/></svg></button>
+      <div class="gsearch" role="search">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z M20.5 20.5 16 16"/></svg>
+        <input id="gs" type="search" placeholder="Поиск: клиент, заказ, телефон, сырьё" autocomplete="off" aria-label="Поиск по программе">
+        <div id="gs-res" class="gs-res" hidden></div>
+      </div>
+      <span class="grow"></span>
+      <button type="button" class="btn ghost" data-act="undo" id="undo-btn" hidden title="Отменить последнее действие (Ctrl+Z)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5 M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span>Отменить</span></button>
+      <button type="button" class="btn" data-act="ai-open"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z M19 15.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg><span>Помощник</span></button>
+      <span class="claude-tags"><claude-people></claude-people><claude-comment></claude-comment><claude-share></claude-share></span>
+    </header>
+    <main id="main" tabindex="-1"><div class="boot"><span class="spin" aria-hidden="true"></span><p>Загружаю данные завода…</p></div></main>
   </div>
-
-  <script src="data.js"></script>
-  <script src="app.js"></script>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script src="store.js"></script>
+<script src="ui.js"></script>
+<script src="views.js"></script>
+<script src="docs.js"></script>
+<script src="actions.js"></script>
+<script src="ai.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
