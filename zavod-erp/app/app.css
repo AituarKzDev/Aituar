@@ -678,7 +678,7 @@ table.p tfoot tr:first-child td{padding-top:6px}
   dialog.paper>header,dialog.paper>footer,.no-print,.tray{display:none!important}
   .dlg.paper .dlg-body{display:block;padding:0;overflow:visible;background:#fff}
   .sheet,.sheet.land{max-width:none;padding:0;box-shadow:none;overflow:visible}
-  .stamp-demo{top:auto;bottom:-30px;right:0;transform:none}
+  .stamp-demo{position:fixed;top:auto;bottom:0;right:0;transform:none;opacity:.5}
   table.p tr,.sg,.p-block,.p-two.sides{break-inside:avoid}
   .sheet h3{break-after:avoid}
   table.p thead{display:table-header-group}

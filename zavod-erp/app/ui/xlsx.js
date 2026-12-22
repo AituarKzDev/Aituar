@@ -44,7 +44,7 @@ export async function makeXlsx(sheets) {
     ['_rels/.rels', X + `<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${NS}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
     ['xl/workbook.xml', X + `<workbook xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${NS}officeDocument/2006/relationships"><sheets>${sheets.map((s, i) => `<sheet name="${esc(s.name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
     ['xl/_rels/workbook.xml.rels', X + `<Relationships xmlns="${NS}package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${NS}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId99" Type="${NS}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
-    ['xl/styles.xml', X + `<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/></cellXfs></styleSheet>`],
+    ['xl/styles.xml', X + `<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="4" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
   ];
   sheets.forEach((s, i) => {
     const w = []; for (const r of s.rows.slice(0, 300)) r.forEach((v, c) => { const l = v == null ? 0 : typeof v === 'object' ? 11 : String(v).length; w[c] = Math.min(60, Math.max(w[c] || 8, l + 2)); });
@@ -61,7 +61,7 @@ async function unzip(buf) {
   for (let i = 0; i < n; i++) { const how = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), l = v.getUint16(p + 28, true), x = v.getUint16(p + 30, true), c = v.getUint16(p + 32, true), at = v.getUint32(p + 42, true), name = dec.decode(b.subarray(p + 46, p + 46 + l)), from = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true); out.set(name, () => how ? pipe(b.subarray(from, from + size), new DecompressionStream('deflate-raw')) : b.subarray(from, from + size)); p += 46 + l + x + c; }
   return out;
 }
-/** Файл → строки таблицы (массив массивов). Кодировку CSV определяет сама: UTF-8 или Windows-1251. */
+/** Файл → строки таблицы (массив массивов), у каждой строки её номер в файле — n. Кодировку CSV определяет сама: UTF-8 или Windows-1251. */
 export async function readTable(file) {
   const buf = await file.arrayBuffer(), head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
   if (head[0] === 0xD0 && head[1] === 0xCF) throw Object.assign(new Error('Это старый формат .xls. Откройте файл в Excel и сохраните как .xlsx.'), { user: true });
@@ -74,14 +74,14 @@ export async function readTable(file) {
     const row = []; for (const c of tags(r, 'c')) { const ref = (c.getAttribute('r') || '').replace(/\d/g, ''); let i = 0; for (const ch of ref) i = i * 26 + ch.charCodeAt(0) - 64; const t = c.getAttribute('t'), raw = tags(c, 'v')[0]?.textContent; row[ref ? i - 1 : row.length] = t === 's' ? strs[raw] : t === 'inlineStr' ? tags(c, 't').map(x => x.textContent).join('') : t === 'str' || t === 'e' ? raw : t === 'b' ? (raw === '1' ? 'Да' : 'Нет') : raw == null ? '' : Number(raw); }
     const k = Number(r.getAttribute('r')) - 1; rows[Number.isFinite(k) && k >= 0 ? k : rows.length] = Array.from(row, x => x ?? '');
   }
-  return Array.from(rows, x => x || []).filter(r => r.some(x => x !== ''));
+  return Array.from(rows, (x, i) => Object.assign(x || [], { n: i + 1 })).filter(r => r.some(x => x !== ''));
 }
 /** Текст файла: UTF-8, если читается без ошибок, иначе Windows-1251. */
 export function readText(buf) { try { return new TextDecoder('utf-8', { fatal: true }).decode(buf).replace(/^\uFEFF/, ''); } catch { return new TextDecoder('windows-1251').decode(buf); } }
 export function csv(text) {
   const first = text.slice(0, 2000).split('\n')[0], sep = ['\t', ';', ','].map(s => [s, first.split(s).length]).sort((a, b) => b[1] - a[1])[0][0], rows = [[]]; let cur = '', q = false;
   for (let i = 0; i < text.length; i++) { const c = text[i]; if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; } else if (c === '"' && !cur) q = true; else if (c === sep) { rows.at(-1).push(cur); cur = ''; } else if (c === '\n') { rows.at(-1).push(cur.replace(/\r$/, '')); cur = ''; rows.push([]); } else cur += c; }
-  rows.at(-1).push(cur); return rows.map(r => r.map(x => x.trim())).filter(r => r.some(Boolean));
+  rows.at(-1).push(cur); return rows.map((r, i) => Object.assign(r.map(x => x.trim()), { n: i + 1 })).filter(r => r.some(Boolean));
 }
 /** Кнопка выбора файла. */
 export function pickFile(accept) { return new Promise(done => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.onchange = () => done(i.files[0] || null); i.oncancel = () => done(null); i.click(); }); }

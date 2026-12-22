@@ -1,20 +1,32 @@
 // Загрузка из Excel: справочники и начальные остатки. Экран сам сопоставляет колонки файла с полями.
-import { r2, r3, parseNum, norm, orgKey, digits, today, fail, clone } from './util.js';
+import { r3, parseNum, parseDate, norm, orgKey, digits, binOk, today, fail, clone } from './util.js';
 import { KINDS, UNITS } from './schema.js';
 
 const c = (key, label, req) => ({ key, label, req: !!req });
 export const IMPORTS = [
-  { id: 'partners', kind: 'partner', title: 'Клиенты и поставщики', about: 'Одна строка — один контрагент. Кто уже есть в программе (совпал БИН или название), тот обновится, а не задвоится.', cols: [c('name', 'Название', 1), c('bin', 'БИН / ИИН'), c('role', 'Кто: клиент или поставщик'), c('phone', 'Телефон'), c('address', 'Адрес'), c('terms', 'Условия: предоплата или отсрочка'), c('days', 'Отсрочка, дней'), c('limit', 'Лимит долга'), c('note', 'Заметки')] },
+  { id: 'partners', kind: 'partner', title: 'Клиенты и поставщики', about: 'Одна строка — один контрагент. Кто уже есть в программе (совпал БИН или название), тот обновится, а не задвоится.', cols: [c('name', 'Название', 1), c('bin', 'БИН / ИИН'), c('role', 'Кто: клиент или поставщик'), c('phone', 'Телефон'), c('email', 'E-mail'), c('address', 'Адрес'), c('terms', 'Условия: предоплата или отсрочка'), c('days', 'Отсрочка, дней'), c('limit', 'Лимит долга'), c('full', 'Полное название'), c('boss', 'Руководитель'), c('iik', 'ИИК (счёт)'), c('bank', 'Банк'), c('bik', 'БИК'), c('note', 'Заметки')] },
   { id: 'items', kind: 'item', title: 'Номенклатура', about: 'Блоки, сырьё, товары, услуги. Совпавшие по названию позиции обновятся.', cols: [c('name', 'Название', 1), c('type', 'Вид: продукция, сырьё, упаковка, товар, услуга, запчасти'), c('unit', 'Единица'), c('price', 'Цена с НДС'), c('sku', 'Артикул'), c('min', 'Минимальный остаток')] },
   { id: 'employees', kind: 'employee', title: 'Сотрудники', about: 'Совпавшие по ФИО сотрудники обновятся.', cols: [c('name', 'ФИО', 1), c('post', 'Должность'), c('dept', 'Подразделение: производство, продажи, управление'), c('phone', 'Телефон'), c('rate', 'Ставка')] },
   { id: 'stock', kind: 'opening', title: 'Остатки склада на начало', about: 'Получится документ «Ввод остатков». Он не проведён: откройте, проверьте и проведите.', cols: [c('item', 'Номенклатура', 1), c('wh', 'Склад'), c('qty', 'Количество', 1), c('cost', 'Себестоимость единицы')] },
-  { id: 'debts', kind: 'opening', title: 'Долги и авансы клиентов на начало', about: 'Получится документ «Ввод остатков». Новые клиенты заведутся сами.', cols: [c('partner', 'Клиент', 1), c('bin', 'БИН / ИИН'), c('debt', 'Он должен нам'), c('adv', 'Мы должны ему (аванс)')] },
-  { id: 'supdebts', kind: 'opening', title: 'Долги поставщикам на начало', about: 'Получится документ «Ввод остатков». Новые поставщики заведутся сами.', cols: [c('partner', 'Поставщик', 1), c('bin', 'БИН / ИИН'), c('debt', 'Мы должны ему'), c('adv', 'Он должен нам (аванс)')] },
+  { id: 'debts', kind: 'opening', title: 'Долги и авансы клиентов на начало', about: 'Получится документ «Ввод остатков». Новые клиенты и договоры заведутся сами. Один клиент может стоять в нескольких строках — по договорам и срокам.', cols: [c('partner', 'Клиент', 1), c('bin', 'БИН / ИИН'), c('contract', 'Договор'), c('debt', 'Он должен нам'), c('due', 'Оплатить до (или дата долга)'), c('adv', 'Мы должны ему (аванс)')] },
+  { id: 'supdebts', kind: 'opening', title: 'Долги поставщикам на начало', about: 'Получится документ «Ввод остатков». Новые поставщики и договоры заведутся сами.', cols: [c('partner', 'Поставщик', 1), c('bin', 'БИН / ИИН'), c('contract', 'Договор'), c('debt', 'Мы должны ему'), c('due', 'Оплатить до (или дата долга)'), c('adv', 'Он должен нам (аванс)')] },
 ];
 
 const str = v => v == null ? '' : String(v).replace(/\s+/g, ' ').trim();
 const num = (v, row, label, errs) => { if (v == null || str(v) === '') return null; const x = parseNum(v); if (x == null || x < 0) { errs.push(`${label}: «${str(v)}» — не число`); return null; } return x; };
 const has = (t, ...words) => words.some(w => t.includes(w));
+/** Excel срезает нули в начале БИН — возвращаем их, если сходится контрольный разряд. */
+const BIN = v => { const d = digits(v), z = d.padStart(12, '0'); return d.length >= 8 && d.length < 12 && binOk(z) ? z : d; };
+/** Строки «Итого» и «Всего» из отчётов 1С — не клиенты. */
+const isSum = v => /^(итого|всего)([\s:.]|$)/.test(norm(v));
+/** Форма собственности — по названию, а для людей — по ИИН: у БИН пятая цифра 4, 5 или 6. */
+const FORM = (name, bin) => { const t = ` ${norm(name).replace(/[^а-яa-z]+/g, ' ')} `; return has(t, ' тоо ', ' товарищество с ', ' жшс ') ? 'too' : has(t, ' ип ', ' индивидуальный предприниматель ', ' кх ') ? 'ip' : has(t, ' ао ', ' акционерное общество ') ? 'ao' : has(t, ' гу ', ' кгу ', ' ргу ', ' гкп ', ' ргп ', ' кгп ', ' государственное ', ' коммунальное ') ? 'gu' : bin.length === 12 && !'456'.includes(bin[4]) ? 'fl' : null; };
+/** «Договор поставки № 12/26 от 01.02.2026 г.» → номер и дата. «Без договора» и «Основной договор» — пусто. */
+const DEAL = v => {
+  const t = str(v); if (!t || /^(без договора|основной договор|основной|нет|-|—)$/i.test(t)) return null;
+  const d = t.match(/(?:от\s*)?(\d{1,2}[./]\d{1,2}[./]\d{2,4})(?:\s*г\.?)?/), n = t.match(/(?:№|N|#)\s*([^\s,;]+)/i);
+  return { no: (n ? n[1] : (d ? t.replace(d[0], '') : t).replace(/^договор\S*(\s+поставки)?\s*/i, '').trim() || t).slice(0, 60), date: d ? parseDate(d[1]) : null };
+};
 const TYPE = t => has(t, 'продук', 'блок') ? 'product' : has(t, 'упак', 'поддон', 'тара') ? 'pack' : has(t, 'товар') ? 'goods' : has(t, 'услуг') ? 'service' : has(t, 'запч', 'расходн') ? 'spare' : 'material';
 const UNIT = t => { const x = t.replace(/[.\s]/g, '').replace('м3', 'м³').replace('м2', 'м²').replace(/^(тн|тонн.*)$/, 'т').replace(/^(штук.*)$/, 'шт').replace(/^кг.*$/, 'кг'); return UNITS.find(u => u === x) || null; };
 
@@ -31,15 +43,16 @@ export function importRows(eng, target, rows, { user, dry } = {}) {
   if (target === 'partners') {
     const ix = partnerIndex(), seen = new Set();
     rows.forEach((r, i) => {
-      const name = str(r.name), bin = digits(r.bin), e = [];
-      if (!name) return void res.skipped++;
+      const name = str(r.name), bin = BIN(r.bin), e = [];
+      if (!name || isSum(name)) return void res.skipped++;
       if (bin && bin.length !== 12) e.push(`БИН «${str(r.bin)}» — должно быть 12 цифр`);
       const key = bin || orgKey(name); if (seen.has(key)) return bad(i, `${name}: повтор в файле`); seen.add(key);
       const role = norm(r.role), terms = norm(r.terms), days = num(r.days, i, 'Отсрочка', e), limit = num(r.limit, i, 'Лимит', e);
       if (e.length) return bad(i, `${name}: ${e.join('; ')}`);
       const old = findPartner(ix, name, bin && bin.length === 12 ? bin : ''), f = { name: name.slice(0, 200) };
       if (bin) f.bin = bin; if (role) f.role = has(role, 'постав') ? (has(role, 'клиент', 'покуп') ? 'both' : 'supplier') : 'client';
-      if (str(r.phone)) f.phone = str(r.phone); if (str(r.address)) f.address = str(r.address); if (str(r.note)) f.note = str(r.note);
+      if (str(r.phone)) f.phone = str(r.phone); for (const k of ['email', 'address', 'full', 'boss', 'iik', 'bank', 'bik', 'note']) if (str(r[k])) f[k] = str(r[k]);
+      if (!old) { const form = FORM(name + ' ' + str(r.full), bin); if (form) f.form = form; }
       if (terms) f.terms = has(terms, 'отсроч') ? 'defer' : 'prepay'; if (days != null) { f.days = days; if (days > 0 && !terms) f.terms = 'defer'; } if (limit != null) f.limit = limit;
       ops.push({ kind: 'partner', old, f, i, name });
     });
@@ -74,7 +87,7 @@ export function importRows(eng, target, rows, { user, dry } = {}) {
       const items = new Map(eng.list('item').map(x => [norm(x.name), x])), whs = new Map(eng.list('warehouse').map(x => [norm(x.name), x]));
       doc.stock = [];
       rows.forEach((r, i) => {
-        const name = str(r.item), e = []; if (!name) return void res.skipped++;
+        const name = str(r.item), e = []; if (!name || isSum(name)) return void res.skipped++;
         const it = items.get(norm(name)), q = num(r.qty, i, 'Количество', e), cost = num(r.cost, i, 'Себестоимость', e);
         if (!it) e.push('такой номенклатуры нет — сначала загрузите номенклатуру'); else if (it.type === 'service') e.push('услугу нельзя положить на склад');
         const wh = str(r.wh) ? whs.get(norm(r.wh)) : eng.get('warehouse', it?.type === 'product' || it?.type === 'goods' ? org.fg : org.raw);
@@ -85,21 +98,25 @@ export function importRows(eng, target, rows, { user, dry } = {}) {
       });
       res.created = doc.stock.length;
     } else {
-      const sup = target === 'supdebts', ix = partnerIndex(), table = sup ? 'suppliers' : 'clients', fresh = [];
+      const sup = target === 'supdebts', ix = partnerIndex(), table = sup ? 'suppliers' : 'clients', fresh = [], deals = new Map();
       doc[table] = [];
       rows.forEach((r, i) => {
-        const name = str(r.partner), bin = digits(r.bin), e = []; if (!name) return void res.skipped++;
+        const name = str(r.partner), bin = BIN(r.bin), e = []; if (!name || isSum(name)) return void res.skipped++;
         const debt = num(r.debt, i, 'Долг', e), adv = num(r.adv, i, 'Аванс', e);
         if (bin && bin.length !== 12) e.push(`БИН «${str(r.bin)}» — должно быть 12 цифр`);
+        const due = str(r.due) ? parseDate(r.due instanceof Date ? r.due : typeof r.due === 'number' ? r.due : str(r.due)) : null; if (str(r.due) && !due) e.push(`срок «${str(r.due)}» — не дата`);
         if (!debt && !adv) e.push('нет ни долга, ни аванса');
         if (e.length) return bad(i, `${name}: ${e.join('; ')}`);
         let p = findPartner(ix, name, bin);
         if (!p) { p = { id: null, name, bin }; fresh.push(p); ix.name.set(orgKey(name), p); if (bin) ix.bin.set(bin, p); }
-        doc[table].push({ partner: p, debt: debt || 0, adv: adv || 0 });
+        const z = DEAL(r.contract); let deal = null;
+        if (z) { const k = (p.id || orgKey(p.name)) + '|' + norm(z.no); deal = deals.get(k) || (p.id && eng.linked('partner', p.id, 'contract').find(x => norm(x.no) === norm(z.no))) || { id: null, ...z, p }; deals.set(k, deal); }
+        doc[table].push({ partner: p, contract: deal, debt: debt || 0, due: debt ? due : null, adv: adv || 0 });
       });
-      res.created = doc[table].length; res.newPartners = fresh.length;
-      if (!dry) for (const p of fresh) p.id = eng.save('partner', { name: p.name.slice(0, 200), bin: p.bin || null, role: sup ? 'supplier' : 'client' }, { user, force: true }).id;
-      if (!dry) for (const x of doc[table]) x.partner = x.partner.id;
+      const newDeals = [...deals.values()].filter(x => !x.id); res.created = doc[table].length; res.newPartners = fresh.length; res.newContracts = newDeals.length;
+      if (!dry) for (const p of fresh) p.id = eng.save('partner', { name: p.name.slice(0, 200), bin: p.bin || null, form: FORM(p.name, p.bin || '') || 'too', role: sup ? 'supplier' : 'client' }, { user, force: true }).id;
+      if (!dry) for (const x of newDeals) { const q = eng.get('partner', x.p.id); x.id = eng.save('contract', { partner: q.id, no: x.no, date: x.date, side: sup ? 'buy' : 'sale', terms: q.terms, days: q.days, limit: q.limit }, { user, force: true }).id; }
+      if (!dry) for (const x of doc[table]) { x.partner = x.partner.id; x.contract = x.contract?.id || null; }
     }
     if (!dry && res.created) { const o = eng.save('opening', doc, { user }); res.doc = { kind: 'opening', id: o.id, no: o.no }; }
     return res;

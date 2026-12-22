@@ -1,7 +1,7 @@
 // Учёт: проведённые документы превращаются в проводки (дебет — кредит).
 // Проводки не хранятся в базе — они всегда пересчитываются из документов по порядку дат,
 // поэтому исправление задним числом сразу меняет остатки, долги, себестоимость и прибыль.
-import { r2, r3, today, monthOf, monthStart, monthEnd, addMonths, monthDays, addDays } from './util.js';
+import { r2, r3, cmp, today, monthOf, monthStart, monthEnd, addMonths, monthDays, addDays } from './util.js';
 import { KINDS, ACC, itemAcc, DEPTS } from './schema.js';
 import { recipeOf, needFor } from './rules.js';
 
@@ -218,8 +218,9 @@ const POST = {
       L.receive(x.item, x.wh, x.qty, x.sum || 0); L.add(acc, '5510', x.sum || 0, { item: x.item, wh: x.wh }, undefined, x.qty);
     }
     for (const x of o.money || []) eq(moneyAcc(eng, x.account), x.sum || 0, { account: x.account });
-    for (const x of o.clients || []) { const a = { partner: x.partner, contract: x.contract || null, order: null }; if (x.debt) eq('1210', x.debt, a); if (x.adv) eq('1210', -x.adv, a); }
-    for (const x of o.suppliers || []) { const a = { partner: x.partner, contract: x.contract || null }; if (x.debt) eq('3310', -x.debt, a); if (x.adv) eq('3310', x.adv, a); }
+    const byDue = list => [...(list || [])].sort((a, b) => cmp(a.due || o.date, b.due || o.date));      // старые долги гасятся первыми
+    for (const x of byDue(o.clients)) { const a = { partner: x.partner, contract: x.contract || null, order: null }; if (x.debt) eq('1210', x.debt, x.due ? { ...a, due: x.due } : a); if (x.adv) eq('1210', -x.adv, a); }
+    for (const x of byDue(o.suppliers)) { const a = { partner: x.partner, contract: x.contract || null }; if (x.debt) eq('3310', -x.debt, x.due ? { ...a, due: x.due } : a); if (x.adv) eq('3310', x.adv, a); }
     for (const x of o.pallets || []) {
       const p = { partner: x.partner }, c = r2(x.qty * (L.avg(eng.org?.pal) || r2((eng.get('item', eng.org?.pal)?.price || 0))));
       L.add('1351', '5510', c, p, p, x.qty);
@@ -357,7 +358,7 @@ export function settle(L, eng, partner, asOf = '9999-12-31') {
   const pt = eng.get('partner', partner);
   for (const i of L.byPartner.get(partner) || []) {
     const e = L.entries[i]; if (e.date > asOf) continue;
-    const push = (an, v) => { const k = an.contract || ''; let g = groups.get(k); if (!g) groups.set(k, g = { contract: k || null, lots: [], credit: 0 }); if (v > 0) { const last = g.lots[g.lots.length - 1]; if (last && last.kind === e.kind && last.id === e.id) { last.v = r2(last.v + v); last.left = last.v; } else g.lots.push({ date: e.date, kind: e.kind, id: e.id, order: an.order || null, v, left: v }); } else g.credit = r2(g.credit - v); };
+    const push = (an, v) => { const k = an.contract || ''; let g = groups.get(k); if (!g) groups.set(k, g = { contract: k || null, lots: [], credit: 0 }); if (v > 0) { const last = g.lots[g.lots.length - 1]; if (last && last.kind === e.kind && last.id === e.id && last.till === an.due) { last.v = r2(last.v + v); last.left = last.v; } else g.lots.push({ date: e.date, kind: e.kind, id: e.id, order: an.order || null, till: an.due, v, left: v }); } else g.credit = r2(g.credit - v); };
     if (e.dr === '1210' && e.a.partner === partner) push(e.a, e.v);
     if (e.cr === '1210' && e.b.partner === partner) push(e.b, -e.v);
   }
@@ -371,7 +372,7 @@ export function settle(L, eng, partner, asOf = '9999-12-31') {
   for (const l of open) {
     if (l.left <= 0.004) continue;
     const c = eng.get('contract', l.contract), t = c || pt || {}, days = t.terms === 'defer' ? t.days || 0 : 0;
-    l.due = addDays(l.date, days);
+    l.due = l.till || addDays(l.date, days);
     res.lots.push(l); res.debt = r2(res.debt + l.left);
     const lim = asOf < '9999' ? asOf : today();
     if (l.due < lim && l.left >= 1) { res.over = r2(res.over + l.left); if (!res.oldest || l.due < res.oldest) res.oldest = l.due; }
@@ -389,7 +390,7 @@ export function owes(L, eng) {
   for (const e of L.entries) {
     if (e.cr === '3310' && e.b.partner) {
       const x = of(e.b.partner), z = x.lots[x.lots.length - 1];
-      if (e.v < 0) x.adv = r2(x.adv - e.v); else if (z && z.kind === e.kind && z.id === e.id) z.left = r2(z.left + e.v); else x.lots.push({ kind: e.kind, id: e.id, date: e.date, left: e.v });
+      if (e.v < 0) x.adv = r2(x.adv - e.v); else if (z && z.kind === e.kind && z.id === e.id && z.till === e.b.due) z.left = r2(z.left + e.v); else x.lots.push({ kind: e.kind, id: e.id, date: e.date, till: e.b.due, left: e.v });
     }
     if (e.dr === '3310' && e.a.partner) { const x = of(e.a.partner); x.adv = r2(x.adv + e.v); }
   }
@@ -397,7 +398,7 @@ export function owes(L, eng) {
     const p = eng.get('partner', id);
     for (const l of x.lots) {
       const z = Math.min(l.left, Math.max(0, x.adv)); l.left = r2(l.left - z); x.adv = r2(x.adv - z);
-      const d = eng.get(l.kind, l.id), c = eng.get('contract', d?.contract) || p || {}; l.due = d?.due || addDays(l.date, c.terms === 'defer' ? c.days || 0 : 0);
+      const d = eng.get(l.kind, l.id), c = eng.get('contract', d?.contract) || p || {}; l.due = l.till || d?.due || addDays(l.date, c.terms === 'defer' ? c.days || 0 : 0);
     }
     x.lots = x.lots.filter(l => l.left > 0.004);
     for (const l of x.lots) { x.debt = r2(x.debt + l.left); if (l.due < t && l.left >= 1) { x.over = r2(x.over + l.left); if (!x.oldest || l.due < x.oldest) x.oldest = l.due; } }

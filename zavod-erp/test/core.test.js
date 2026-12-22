@@ -11,6 +11,8 @@ import { setToday, addDays, r2, sum, binOk, parseDate } from '../app/core/util.j
 import { parseBank } from '../app/core/work.js';
 
 const T = '2026-09-15';
+/** Придуманные номера: месяца 99 не бывает, а контрольный разряд сходится. */
+const BINS = { too: '009940000016', fl: '009901300012' };
 
 export function plant() {
   setToday(T);
@@ -177,10 +179,27 @@ test('план, снабжение, отгрузка, воронка, банк',
 
 test('загрузка из Excel: клиенты и остатки', () => {
   const p = plant(), { call, eng } = p;
-  const rows = [{ name: 'ТОО Альфа', bin: '151140014540', phone: '87011234567' }, { name: 'ТОО Альфа', bin: '151140014540' }, { name: '' }];
+  const rows = [{ name: 'ТОО Альфа', bin: BINS.too, phone: '87011234567' }, { name: 'ТОО Альфа', bin: BINS.too }, { name: '' }];
   const dry = call('import', { target: 'partners', rows, dry: true }); assert.equal(eng.list('partner').length, 0); assert.ok(dry.created >= 1);
   const r = call('import', { target: 'partners', rows }); assert.equal(eng.list('partner').length, 1); assert.ok(r.created === 1);
   for (const t of call('importinfo', {}).kinds) assert.ok(t.cols.length);
+});
+
+test('загрузка выгрузки из 1С: договоры, сроки, «Итого», съеденные нули в БИН', () => {
+  const p = plant(), { call, eng } = p, imp = (target, rows, dry) => call('import', { target, rows, dry });
+  const r = imp('partners', [{ name: 'Бета ТОО', bin: Number(BINS.too), full: 'Товарищество с ограниченной ответственностью «Бета»', iik: 'KZ00TEST0000000001' }, { name: 'ИП Пробный' }, { name: 'Пробная Анна', bin: BINS.fl }, { name: 'Итого' }]);
+  assert.deepEqual([r.created, r.skipped, r.errors.length], [3, 1, 0]); const beta = eng.list('partner').find(x => x.name === 'Бета ТОО');
+  assert.equal(beta.bin, BINS.too, 'нули в начале БИН вернулись'); assert.deepEqual(eng.list('partner').map(x => x.form).sort(), ['fl', 'ip', 'too']); assert.equal(beta.iik, 'KZ00TEST0000000001');
+  // долги: два договора у одного клиента, срок в прошлом и в будущем, аванс, новый клиент
+  const rows = [{ partner: 'ТОО «Бета»', contract: 'Договор поставки № 12/26 от 01.02.2026 г.', debt: '1 250 000,50', due: '01.09.2026' }, { partner: 'Бета', contract: 'Договор № 12/26', debt: 100000, due: '2026-10-01' },
+    { partner: 'Бета', contract: 'Основной договор', adv: 40000 }, { partner: 'Новый Должник', contract: 'без договора', debt: 500000 }, { partner: 'Итого', debt: 1850000.5, adv: 40000 }, { partner: 'Кривой срок', debt: 1, due: 'завтра' }];
+  const dry = imp('debts', rows, true); assert.deepEqual([dry.created, dry.newPartners, dry.newContracts, dry.skipped, dry.errors.length], [4, 1, 1, 1, 1]); assert.equal(eng.list('contract').length, 0);
+  const d = imp('debts', rows), con = eng.list('contract'); assert.equal(con.length, 1); assert.deepEqual([con[0].no, con[0].date, con[0].partner], ['12/26', '2026-02-01', beta.id]);
+  call('post', { kind: 'opening', id: d.doc.id }); balanced(eng);
+  const s = eng.settle(beta.id); assert.equal(s.debt, 1310000.5); assert.equal(s.over, 1210000.5, 'аванс без договора закрыл самый старый долг'); assert.equal(s.oldest, '2026-09-01');
+  // долги поставщикам со своим сроком
+  const q = imp('supdebts', [{ partner: 'Цемент Снаб', debt: 700000, due: '20.09.2026' }, { partner: 'Цемент Снаб', debt: 300000, due: '01.09.2026' }]); call('post', { kind: 'opening', id: q.doc.id }); balanced(eng);
+  const o = eng.owe(eng.list('partner').find(x => x.name === 'Цемент Снаб').id); assert.deepEqual([o.debt, o.over, o.oldest], [1000000, 300000, '2026-09-01']);
 });
 
 test('быстрая продажа: заказ, деньги и отгрузка разом, а при нехватке — ничего', () => {

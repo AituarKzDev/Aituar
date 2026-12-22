@@ -316,13 +316,13 @@ export const KINDS = {
   },
   opening: {
     type: 'doc', posts: 1, one: 'Ввод остатков', many: 'Ввод начальных остатков', prefix: 'НО', icon: 'flag',
-    about: 'Один раз в начале: что лежит на складе, сколько денег, кто кому должен. Таблицы можно вставить из Excel.',
+    about: 'Один раз в начале: что лежит на складе, сколько денег, кто кому должен. Таблицы можно вставить из Excel. Срок оплаты нужен, чтобы сразу видеть просрочку.',
     fields: { date: d('На дату', { req: 1, def: 'today' }), note: tx('Комментарий', { span: 2 }) },
     tables: {
       stock: { label: 'Склад', cols: { item: r('Номенклатура', 'item', { req: 1, filter: { type: ['product', 'material', 'pack', 'goods', 'spare'] }, w: 260 }), wh: r('Склад', 'warehouse', { req: 1 }), qty: n('Кол-во', { req: 1 }), unit: s('Ед.', ro), cost: m('Себестоимость ед.'), sum: m('Сумма', { ro: 1, tot: 1 }) } },
       money: { label: 'Деньги', cols: { account: r('Счёт или касса', 'account', { req: 1, w: 260 }), sum: m('Остаток', { req: 1, tot: 1 }) } },
-      clients: { label: 'Клиенты', cols: { partner: r('Клиент', 'partner', { req: 1, w: 260 }), contract: r('Договор', 'contract', { dep: 'partner' }), debt: m('Он должен нам', { tot: 1 }), adv: m('Мы должны ему (аванс)', { tot: 1 }) } },
-      suppliers: { label: 'Поставщики', cols: { partner: r('Поставщик', 'partner', { req: 1, w: 260 }), contract: r('Договор', 'contract', { dep: 'partner' }), debt: m('Мы должны ему', { tot: 1 }), adv: m('Он должен нам (аванс)', { tot: 1 }) } },
+      clients: { label: 'Клиенты', cols: { partner: r('Клиент', 'partner', { req: 1, w: 220 }), contract: r('Договор', 'contract', { dep: 'partner' }), debt: m('Он должен нам', { tot: 1 }), due: d('Оплатить до'), adv: m('Мы должны ему (аванс)', { tot: 1 }) } },
+      suppliers: { label: 'Поставщики', cols: { partner: r('Поставщик', 'partner', { req: 1, w: 220 }), contract: r('Договор', 'contract', { dep: 'partner' }), debt: m('Мы должны ему', { tot: 1 }), due: d('Оплатить до'), adv: m('Он должен нам (аванс)', { tot: 1 }) } },
       pallets: { label: 'Поддоны у клиентов', cols: { partner: r('Клиент', 'partner', { req: 1, w: 260 }), qty: i('Штук', { req: 1, tot: 1 }), price: m('Залог за штуку') } },
       staff: { label: 'Зарплата', cols: { employee: r('Сотрудник', 'employee', { req: 1, w: 260, mask: 'salary' }), sum: m('Должны сотруднику', { req: 1, tot: 1, mask: 'salary' }) } },
       other: { label: 'Кредиты и прочее', cols: { acc: e('Что', [['3010', 'Кредит или заём (мы должны)'], ['3130', 'НДС к уплате'], ['1420', 'НДС к зачёту'], ['3110', 'Прочие налоги к уплате'], ['3190', 'Налоги с зарплаты к уплате'], ['1340', 'Имущество, полученное в зачёт']], { req: 1 }), partner: r('Банк или контрагент', 'partner'), sum: m('Сумма', { req: 1, tot: 1 }), text: s('Комментарий') } },
