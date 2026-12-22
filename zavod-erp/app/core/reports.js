@@ -407,7 +407,7 @@ export const REPORTS = {
       row(Pz, 'Авансы клиентов (мы должны товар)', adv - (diff < 0 ? diff : 0), { report: 'debts' }); row(Pz, 'Долги поставщикам', sup, { report: 'suppliers' }); row(Pz, 'Залоги за поддоны', -b('3390'), { report: 'pallets' }); row(Pz, 'Зарплата к выплате', -b('3350')); row(Pz, 'Налоги с зарплаты', -b('3190')); row(Pz, 'НДС к уплате', -b('3130')); row(Pz, 'Прочие налоги', -b('3110')); row(Pz, 'Кредиты и займы', -b('3010')); row(Pz, 'Вложения владельца', -b('5010')); row(Pz, 'Остатки на начало учёта', -b('5510'));
       let pl = 0; for (const [k, x] of L.bal) { const a = k.split('|')[0]; if (ACC[a]?.pl) pl -= x[0]; }
       row(Pz, 'Накопленная прибыль', pl, { report: 'pnl' });
-      const wip = -sum([...L.bal].filter(([k]) => k.startsWith('8110|')), ([, x]) => -x[0]); row(A, 'Незавершённое производство', wip);
+      const wip = -sum([...L.bal].filter(([k]) => k.startsWith('8110|')), ([, x]) => -x[0]); if (wip >= 0) row(A, 'Незавершённое производство', wip); else row(Pz, 'Затраты месяца, которые ещё не внесены (газ, свет, зарплата)', -wip);
       const sa = r2(sum(A, x => x.v)), sp = r2(sum(Pz, x => x.v)), ok = Math.abs(sa - sp) < 1;
       return { params: this.params, blocks: [{ type: 'kpi', items: [kpi('Актив: чем владеем', sa), kpi('Пассив: источники', sp), kpi(ok ? 'Баланс сходится' : 'Расхождение', ok ? 0 : sa - sp, 'm', { tone: ok ? 'ok' : 'bad' })] }, table('Актив', [C.s('name', ''), C.m('v', 'Сумма')], A, { sums: { v: sa } }), table('Пассив', [C.s('name', ''), C.m('v', 'Сумма')], Pz, { sums: { v: sp } })] };
     },

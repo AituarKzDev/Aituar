@@ -367,9 +367,9 @@ export class Engine {
       for (const [id, s] of this.ledger.stock) at(id).have = s.q;
       for (const o of this.data.order.values()) if (!o._del && o.state === 'work') {
         const sh = this.shipped(o.id), left = new Map(sh.qty);
-        for (const l of o.lines) { const done = Math.min(l.qty, left.get(l.item) || 0); left.set(l.item, (left.get(l.item) || 0) - done); const need = r3(l.qty - done); if (need > 0) at(l.item).res = r3(at(l.item).res + need); }
+        for (const l of o.lines) { if (this.get('item', l.item)?.type === 'service') continue; const done = Math.min(l.qty, left.get(l.item) || 0); left.set(l.item, (left.get(l.item) || 0) - done); const need = r3(l.qty - done); if (need > 0) at(l.item).res = r3(at(l.item).res + need); }
       }
-      for (const s of this.data.shipment.values()) if (!s._del && !s.posted && !s.order && ['plan', 'load'].includes(s.state)) for (const l of s.lines) at(l.item).res = r3(at(l.item).res + l.qty);
+      for (const s of this.data.shipment.values()) if (!s._del && !s.posted && !s.order && ['plan', 'load'].includes(s.state)) for (const l of s.lines) if (this.get('item', l.item)?.type !== 'service') at(l.item).res = r3(at(l.item).res + l.qty);
       for (const x of r.values()) x.free = r3(x.have - x.res);
       return r;
     });

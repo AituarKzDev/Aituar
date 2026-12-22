@@ -113,8 +113,18 @@ const remaining = (o, eng, withPlan = true) => {
   return o.lines.map(l => { const d = Math.min(l.qty, left.get(l.item) || 0); left.set(l.item, r3((left.get(l.item) || 0) - d)); return { item: l.item, qty: r3(l.qty - d), price: l.price }; }).filter(l => l.qty > 0.0005);
 };
 export { remaining };
-const orderToShip = (o, b, eng) => { Object.assign(o, { order: b.id, partner: b.partner, contract: b.contract, how: b.how, object: b.object, vat: b.vat, withPal: b.withPal, palPrice: b.palPrice, lines: remaining(b, eng), note: b.note }); if (b.deliv && b.vol) { const v = sum(o.lines, l => isM3(eng.get('item', l.item)) ? l.qty : 0); o.deliv = r2(b.deliv * Math.min(1, v / b.vol)); } };
-const autoLines = (b, eng) => { const p = eng.get('partner', b.partner || b); return p; };
+const orderToShip = (o, b, eng) => { Object.assign(o, { order: b.id, partner: b.partner, contract: b.contract, how: b.how, object: b.object, vat: b.vat, withPal: b.withPal, palPrice: b.palPrice, lines: remaining(b, eng), note: b.note }); delivShare(o, b, eng); };
+/** Доставка по заказу делится между машинами по объёму; последняя машина добирает остаток до копейки. */
+const delivShare = (o, b, eng) => {
+  if (o.how !== 'deliv') { o.deliv = 0; return; }
+  if (!b.deliv || !b.vol) return;
+  const other = eng.linked('order', b.id, 'shipment').filter(x => x.id !== o.id && x.state !== 'cancel'), left = remaining(b, eng, false), was = new Map();
+  for (const x of other) if (!x.posted) for (const l of x.lines) was.set(l.item, (was.get(l.item) || 0) + l.qty);
+  if (o.id && eng.get('shipment', o.id)?.posted) for (const l of eng.get('shipment', o.id).lines) was.set(l.item, (was.get(l.item) || 0) - l.qty);
+  const mine = new Map(); for (const l of o.lines) mine.set(l.item, (mine.get(l.item) || 0) + (l.qty || 0));
+  const final = left.every(l => (mine.get(l.item) || 0) + (was.get(l.item) || 0) + 0.0005 >= l.qty), v = sum(o.lines, l => isM3(eng.get('item', l.item)) ? l.qty : 0);
+  o.deliv = final ? Math.max(0, r2(b.deliv - sum(other, x => x.deliv))) : r2(b.deliv * Math.min(1, v / b.vol));
+};
 const partnerTerms = (o, eng, side = 'sale') => { const c = eng.linked('partner', o.partner, 'contract').filter(x => !x.closed && x.side === side); o.contract = c.length === 1 ? c[0].id : null; };
 const outLines = (b, eng) => b.lines.map(l => { const it = eng.get('item', l.item), pal = Math.floor(l.qty / (it?.n || 1) + 1e-6); return { item: l.item, pal, q1: r3(it?.n ? pal * it.n : l.qty), q2: 0, bad: 0 }; });
 const FROM = {
@@ -172,6 +182,8 @@ const REFILL = {
     partner(o, eng) { if (eng.get('order', o.order)?.partner !== o.partner) o.order = null; partnerTerms(o, eng); },
     vehicle(o, eng) { const v = eng.get('vehicle', o.vehicle); if (v) { o.car = v.name; o.driver = v.driver; o.dphone = v.phone; } },
     date(o, eng) { if (!o.order) o.vat = vatOn(eng.org, o.date); },
+    lines(o, eng) { const b = eng.get('order', o.order); if (b?.deliv) delivShare(o, b, eng); },
+    how(o, eng) { const b = eng.get('order', o.order); if (o.how !== 'deliv') o.deliv = 0; else if (b?.deliv) delivShare(o, b, eng); else if (!o.deliv && eng.org?.m3Price) o.deliv = r2(eng.org.m3Price * (o.vol || 0)); },
   },
   return: { shipment(o, eng) { const b = eng.get('shipment', o.shipment); if (b) FROM['shipment>return'](o, b); }, partner(o, eng) { partnerTerms(o, eng); } },
   palret: { partner(o, eng) { const b = eng.ledger.balance('3390', { partner: o.partner }); if (b.q) o.price = r2(Math.abs(b.v / b.q)); } },

@@ -374,7 +374,7 @@ export function settle(L, eng, partner, asOf = '9999-12-31') {
     l.due = addDays(l.date, days);
     res.lots.push(l); res.debt = r2(res.debt + l.left);
     const lim = asOf < '9999' ? asOf : today();
-    if (l.due < lim) { res.over = r2(res.over + l.left); if (!res.oldest || l.due < res.oldest) res.oldest = l.due; }
+    if (l.due < lim && l.left >= 1) { res.over = r2(res.over + l.left); if (!res.oldest || l.due < res.oldest) res.oldest = l.due; }
   }
   for (const g of groups.values()) res.adv = r2(res.adv + g.credit);
   res.adv = r2(res.adv + common); res.net = r2(res.debt - res.adv);
