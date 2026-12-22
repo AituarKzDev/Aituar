@@ -1,0 +1,283 @@
+// Рабочие места: главная, воронка, план производства, отгрузка, снабжение, банк.
+import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, monthStart, digits, orgKey, parseNum, parseDate } from './util.js';
+import { STAGES } from './schema.js';
+import { needFor } from './rules.js';
+import { can, sees, canReport, isBoss } from './rights.js';
+import { remaining, nextService } from './service.js';
+
+const workday = (d, org) => { const n = Number(org?.workdays || 7); return n >= 7 || weekday(d) < n; };
+
+export class Work {
+  constructor(eng, svc) { this.eng = eng; this.svc = svc; }
+
+  // ————— главная: что важно сегодня именно этому человеку —————
+  home(user) {
+    const e = this.eng, L = e.ledger.ensure(), t = today(), tiles = [], todo = [], blocks = [];
+    const mineOnly = user.role === 'sales', my = o => !mineOnly || (o.manager ?? o.who) === user.id;
+    const tile = (label, v, tt, o = {}) => tiles.push({ label, v, t: tt, ...o });
+    const add = (tone, text, sub, open) => todo.push({ tone, text, sub, open });
+    const who = id => e.name('partner', id);
+
+    if (can(user, 'order')) {
+      const work = e.list('order', o => o.state === 'work' && my(o));
+      tile('Заказов в работе', work.length, 'i', { sub: `осталось отгрузить ${qty(sum(work, o => e.shipped(o.id).left))} м³`, open: { list: 'order', where: { state: ['work'] } } });
+      for (const o of work) { const left = e.shipped(o.id).left; if (o.ship < t && left > 0) add('bad', `Срок отгрузки прошёл: ${who(o.partner)}`, `заказ ${o.no}, до ${fdate(o.ship)}, осталось ${qty(left)} м³`, { kind: 'order', id: o.id }); }
+      if (isBoss(user)) for (const o of e.list('order', o => o.state === 'approve')) add('warn', `Согласовать заказ: ${who(o.partner)}`, `${o.no} на ${money(o.total)}`, { kind: 'order', id: o.id });
+    }
+    if (can(user, 'deal')) {
+      const open = e.list('deal', d => !['won', 'lost'].includes(d.stage) && my(d));
+      tile('Заявок в работе', open.length, 'i', { sub: money(sum(open, d => d.total)), open: { work: 'funnel' } });
+      for (const d of open) {
+        const name = who(d.partner) || d.contact || d.phone || 'заявка';
+        if (d.next && d.next <= t) add(d.next < t ? 'bad' : 'warn', `${d.step || 'Связаться'}: ${name}`, d.next < t ? `надо было ${fdate(d.next)}` : 'сегодня', { kind: 'deal', id: d.id });
+        else if (!d.next && d.date < t) add('warn', `Нет следующего шага: ${name}`, `заявка ${d.no} от ${fdate(d.date)}`, { kind: 'deal', id: d.id });
+      }
+    }
+    if (can(user, 'task')) for (const k of e.list('task', k => !k.done && k.who === user.id && (!k.due || k.due <= t))) add(k.due && k.due < t ? 'bad' : 'warn', k.title, k.due ? (k.due < t ? `срок был ${fdate(k.due)}` : 'сегодня') : '', { kind: 'task', id: k.id });
+    if (can(user, 'shipment')) {
+      const sh = e.list('shipment', s => s.date === t && s.state !== 'cancel');
+      tile('Отгрузка сегодня', sum(sh, s => s.vol), 'n', { unit: 'м³', sub: `уехало ${sh.filter(s => s.posted).length} из ${sh.length} машин`, open: { work: 'ship' } });
+      if (can(user, 'shipment', 'w')) for (const s of e.list('shipment', s => !s.posted && s.state !== 'cancel' && s.date < t)) add('warn', `Не закрыта отгрузка: ${who(s.partner)}`, `${s.no} от ${fdate(s.date)}`, { kind: 'shipment', id: s.id });
+    }
+    if (canReport(user, 'debts')) {
+      let debt = 0, over = 0; const worst = [];
+      for (const p of e.list('partner')) { if (mineOnly && p.manager !== user.id) continue; const s = e.settle(p.id); debt += s.debt; over += s.over; if (s.over > 0) worst.push([p, s]); }
+      tile('Долги клиентов', debt, 'm', { sub: over ? `просрочено ${money(over)}` : 'без просрочки', tone: over ? 'bad' : null, open: { report: 'debts' } });
+      for (const [p, s] of worst.sort((a, b) => b[1].over - a[1].over).slice(0, 5)) add('bad', `Просрочен долг: ${p.name}`, `${money(s.over)} с ${fdate(s.oldest)}`, { kind: 'partner', id: p.id });
+    }
+    if (sees(user, 'cost')) {
+      tile('Деньги на счетах', sum([...L.balBy('1030', 'account').values(), ...L.balBy('1010', 'account').values()], x => x.v), 'm', { open: { report: 'cash' } });
+      let rev = 0, vol = 0; const ms = monthStart(t), plan = e.org?.planM3;
+      for (const x of L.entries) if (x.date >= ms && x.date <= t) { if (x.cr === '6010') { rev += x.v; vol += x.q; } else if (x.dr === '6020') { rev -= x.v; vol -= x.q; } }
+      tile('Продано за месяц', vol, 'n', { unit: 'м³', sub: `${money(rev)} без НДС${plan ? `, план ${qty(plan)} м³` : ''}`, pct: plan ? vol / plan * 100 : null, open: { report: 'sales' } });
+    }
+    if (can(user, 'batch') || can(user, 'output')) {
+      const plan = e.list('plan', p => p.date === t)[0], out = e.list('output', o => o.posted && o.date === t), mas = sum(e.list('batch', b => b.posted && b.date === t), b => b.mas), now = nowISO().slice(0, 16);
+      tile('Залито сегодня', mas, 'i', { unit: 'массивов', sub: plan ? `план ${plan.mas}` : 'плана на сегодня нет', pct: plan?.mas ? mas / plan.mas * 100 : null, open: { work: 'plan' } });
+      tile('Выпущено сегодня', sum(out, o => o.vol + o.vol2), 'n', { unit: 'м³', sub: sum(out, o => o.bad) ? `бой ${qty(sum(out, o => o.bad))} м³` : 'без боя', open: { report: 'output' } });
+      for (const l of e.list('load', l => l.state === 'run' && l.end <= now)) add('warn', `Пора выгружать: ${e.name('equipment', l.eq)}`, `запарка закончилась ${fdate(l.end)} в ${l.end.slice(11)}`, { kind: 'load', id: l.id });
+      for (const q of e.list('equipment')) {
+        if (q.state === 'repair') add('bad', `В ремонте: ${q.name}`, '', { kind: 'equipment', id: q.id });
+        const nx = nextService(q, e); if (nx && nx <= t && q.state !== 'off') add('warn', `Пора делать ТО: ${q.name}`, `срок ${fdate(nx)}`, { kind: 'equipment', id: q.id });
+      }
+    }
+    if (canReport(user, 'stock')) {
+      const st = e.stockNow(); let free = 0;
+      for (const it of e.list('item', i => i.type === 'product')) free += st.get(it.id)?.free || 0;
+      tile('Свободно блоков', free, 'n', { unit: 'м³', tone: free < 0 ? 'warn' : null, sub: free < 0 ? 'заказов больше, чем на складе' : 'на складе сверх заказов', open: { report: 'stock' } });
+      if (can(user, 'purchase')) for (const it of e.list('item', i => i.min && !i.off && i.type !== 'product')) { const have = L.qtyOn(it.id); if (have < it.min) add('warn', `Мало на складе: ${it.name}`, `${qty(have)} ${it.unit}, минимум ${qty(it.min)}`, { work: 'supply' }); }
+    }
+    if (can(user, 'payout')) {
+      const req = e.list('payout', p => p.state === 'req'), ok = e.list('payout', p => p.state === 'ok' && !p.posted);
+      if (isBoss(user) && req.length) add('warn', `Согласовать платежи: ${req.length}`, money(sum(req, p => p.sum)), { list: 'payout', where: { state: ['req'] } });
+      if (can(user, 'payout', 'p') && ok.length) add('warn', `Оплатить согласованные платежи: ${ok.length}`, money(sum(ok, p => p.sum)), { list: 'payout', where: { state: ['ok'] } });
+    }
+    if (can(user, 'order') || can(user, 'output')) {
+      const x = [], a = new Map(), b = new Map(), from = addDays(t, -13);
+      for (let d = from; d <= t; d = addDays(d, 1)) x.push(d);
+      for (const s of e.all('shipment')) if (s.posted && !s._del && s.date >= from && s.date <= t) a.set(s.date, (a.get(s.date) || 0) + s.vol);
+      for (const o of e.all('output')) if (o.posted && !o._del && o.date >= from && o.date <= t) b.set(o.date, (b.get(o.date) || 0) + o.vol + o.vol2);
+      blocks.push({ type: 'chart', title: 'Отгрузка и выпуск за две недели, м³', x: x.map(fday), series: [{ name: 'Отгружено', data: x.map(d => r3(a.get(d) || 0)) }, { name: 'Выпущено', data: x.map(d => r3(b.get(d) || 0)) }], fmt: 'n', kind: 'bars' });
+    }
+    const rank = { bad: 0, warn: 1 };
+    todo.sort((p, q) => (rank[p.tone] ?? 2) - (rank[q.tone] ?? 2));
+    return { date: t, tiles, todo: todo.slice(0, 40), more: Math.max(0, todo.length - 40), blocks };
+  }
+
+  // ————— воронка продаж: карточки по этапам —————
+  funnel({ manager, mine } = {}, user) {
+    const e = this.eng, t = today(), from = addDays(t, -30);
+    const stages = STAGES.map(([id, label, tone]) => ({ id, label, tone: tone || '', n: 0, sum: 0, deals: [] }));
+    for (const d of e.all('deal')) {
+      if (d._del || (manager && d.manager !== manager) || (mine && d.manager !== user.id)) continue;
+      const closed = ['won', 'lost'].includes(d.stage);
+      if (closed && d.date < from && String(d._upd || '').slice(0, 10) < from) continue;
+      const s = stages.find(x => x.id === d.stage); s.n++; s.sum = r2(s.sum + (d.total || 0));
+      s.deals.push({ id: d.id, rev: d.rev, no: d.no, date: d.date, title: e.name('partner', d.partner) || d.contact || d.phone || 'Без имени', phone: d.phone || e.get('partner', d.partner)?.phone || '', total: d.total || 0, vol: d.vol || 0, next: d.next, step: d.step, manager: e.name('user', d.manager), late: !closed && !!d.next && d.next < t, now: !closed && d.next === t, idle: !closed && !d.next });
+    }
+    for (const s of stages) s.deals.sort((a, b) => (b.late - a.late) || (b.now - a.now) || cmp(a.next, b.next) || cmp(b.date, a.date));
+    return { stages, today: t };
+  }
+
+  // ————— производство: спрос, план по дням, автоклавы —————
+  /** Что нужно под заказы, что есть, что в работе и в плане. */
+  demand() {
+    const e = this.eng, st = e.stockNow(), t = today(), m = new Map();
+    const at = id => { let x = m.get(id); if (!x) m.set(id, x = { item: id, need: 0, late: 0, have: 0, wip: 0, plan: 0, first: null }); return x; };
+    for (const it of e.list('item', i => i.type === 'product' && i.grade !== '2' && !i.off)) at(it.id).have = r3(st.get(it.id)?.have || 0);
+    for (const o of e.all('order')) if (!o._del && o.state === 'work') for (const l of remaining(o, e, false)) {
+      if (!m.has(l.item)) continue;
+      const x = at(l.item); x.need = r3(x.need + l.qty); if (o.ship < t) x.late = r3(x.late + l.qty); if (!x.first || o.ship < x.first) x.first = o.ship;
+    }
+    // в производстве (оценка): залито за три дня минус выпущено за два
+    const poured = new Map();
+    for (const b of e.all('batch')) if (b.posted && !b._del && b.date >= addDays(t, -2)) for (const l of b.lines) { if (m.has(l.item)) at(l.item).wip += l.qty; if (b.date === t) poured.set(l.item, (poured.get(l.item) || 0) + l.qty); }
+    for (const o of e.all('output')) if (o.posted && !o._del && o.date >= addDays(t, -1)) for (const l of o.lines) if (m.has(l.item)) at(l.item).wip -= (l.q1 || 0) + (l.q2 || 0) + (l.bad || 0);
+    for (const p of e.all('plan')) if (!p._del && p.date >= t) for (const l of p.lines) { if (!m.has(l.item)) continue; let q = l.qty; if (p.date === t) { const d = Math.min(q, poured.get(l.item) || 0); poured.set(l.item, (poured.get(l.item) || 0) - d); q -= d; } at(l.item).plan = r3(at(l.item).plan + q); }
+    return [...m.values()].map(x => { const it = e.get('item', x.item); x.wip = r3(Math.max(0, x.wip)); return { ...x, name: it.name, n: it.n || 0, free: r3(x.have - x.need), deficit: r3(Math.max(0, x.need - x.have - x.wip - x.plan)) }; }).sort((a, b) => b.deficit - a.deficit || b.need - a.need || cmp(a.name, b.name));
+  }
+  capacity() {
+    const e = this.eng, eqs = e.list('equipment', x => x.type === 'autoclave' && x.state !== 'off').sort((a, b) => cmp(a.name, b.name)).map(x => ({ id: x.id, name: x.name, mas: x.mas || 0, hours: x.hours || 12, state: x.state }));
+    return { eqs, capDay: Math.round(sum(eqs.filter(x => x.state === 'ok'), x => x.mas) * (e.org?.loads || 1)), masVol: e.org?.mas || 0 };
+  }
+  plan({ from, days = 14 } = {}) {
+    const e = this.eng, t = today(), org = e.org || {}; from = isDate(from) ? from : addDays(t, -2); days = Math.min(Math.max(Number(days) || 14, 3), 62);
+    const to = addDays(from, days - 1), rows = [], plans = new Map(e.list('plan', p => p.date >= from && p.date <= to).map(p => [p.date, p]));
+    const agg = (kind, f) => { const m = new Map(); for (const o of e.all(kind)) if (o.posted && !o._del && o.date >= from && o.date <= to) { const x = m.get(o.date) || {}; f(x, o); m.set(o.date, x); } return m; };
+    const poured = agg('batch', (x, o) => { x.mas = (x.mas || 0) + o.mas; x.vol = r3((x.vol || 0) + o.vol); });
+    const out = agg('output', (x, o) => { x.vol = r3((x.vol || 0) + o.vol + o.vol2); x.bad = r3((x.bad || 0) + o.bad); });
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      const p = plans.get(d);
+      rows.push({ date: d, work: workday(d, org), plan: p ? { id: p.id, mas: p.mas, vol: p.vol, note: p.note, lines: p.lines.map(l => ({ item: l.item, name: e.name('item', l.item), mas: l.mas, qty: l.qty, note: l.note })) } : null, poured: poured.get(d) || null, out: out.get(d) || null });
+    }
+    const loads = e.list('load', x => x.end >= from + 'T00:00' && x.start <= to + 'T23:59').map(x => ({ id: x.id, no: x.no, eq: x.eq, start: x.start, end: x.end, state: x.state, mas: x.mas, vol: x.vol, title: x.lines.map(l => `${e.name('item', l.item)} — ${l.mas} масс.`).join(', ') }));
+    return { from, to, today: t, now: nowISO().slice(0, 16), ...this.capacity(), demand: this.demand(), days: rows, loads };
+  }
+  /** Предложить план: закрыть нехватку под заказы, начиная с самых срочных. */
+  autoplan({ days = 7 } = {}) {
+    const e = this.eng, t = today(), org = e.org || {}, { capDay, masVol } = this.capacity();
+    if (!masVol) fail('В настройках завода не указан выход годного с массива, м³');
+    if (!capDay) fail('Нет работающих автоклавов — проверьте справочник оборудования');
+    const queue = this.demand().filter(x => x.deficit > 0).sort((a, b) => cmp(a.first, b.first) || b.deficit - a.deficit).map(x => ({ item: x.item, name: x.name, mas: Math.ceil(x.deficit / masVol - 1e-6), first: x.first }));
+    const busy = new Set(e.list('plan', p => p.date >= t).map(p => p.date)), out = [];
+    let d = t, guard = 0;
+    while (queue.length && out.length < Math.min(Number(days) || 7, 31) && guard++ < 120) {
+      if (workday(d, org) && !busy.has(d)) {
+        let cap = capDay; const lines = [];
+        while (cap > 0 && queue.length) { const q = queue[0], n = Math.min(cap, q.mas); lines.push({ item: q.item, name: q.name, mas: n, qty: r3(n * masVol), note: q.first ? `под заказы до ${fdate(q.first)}` : null }); cap -= n; q.mas -= n; if (!q.mas) queue.shift(); }
+        out.push({ date: d, lines, mas: sum(lines, l => l.mas), vol: r3(sum(lines, l => l.qty)) });
+      }
+      d = addDays(d, 1);
+    }
+    return { days: out, capDay, masVol, left: sum(queue, q => q.mas), note: !out.length ? 'Под заказы всего хватает: склад, производство и уже готовые планы покрывают спрос.' : queue.length ? 'Мощности на выбранный срок не хватает — часть спроса осталась без плана.' : '' };
+  }
+  applyplan({ days } = {}, user) {
+    const e = this.eng; let made = 0;
+    for (const d of days || []) {
+      if (!isDate(d.date) || d.date < today()) fail('План ставится на сегодня и вперёд');
+      const lines = (d.lines || []).filter(l => l.mas > 0).map(l => ({ item: l.item, mas: l.mas, note: l.note || null }));
+      if (!lines.length) continue;
+      const ex = e.list('plan', x => x.date === d.date)[0];
+      if (ex) e.save('plan', { ...clone(ex), lines: [...ex.lines, ...lines] }, { user, rev: ex.rev }); else e.save('plan', { date: d.date, lines }, { user });
+      made++;
+    }
+    return { made };
+  }
+
+  // ————— отгрузка: доска на день и заказы, готовые к отгрузке —————
+  ship({ date } = {}) {
+    const e = this.eng, t = today(), L = e.ledger.ensure(), st = e.stockNow(); date = isDate(date) ? date : t;
+    const text = l => `${l.item === 'deliv' ? 'Доставка' : e.name('item', l.item)} — ${qty(l.qty)} ${e.get('item', l.item)?.unit || ''}`;
+    const cols = { plan: [], load: [], done: [] };
+    for (const s of e.all('shipment')) {
+      if (s._del || s.state === 'cancel') continue;
+      const late = !s.posted && s.date < date && date === t;
+      if (s.date !== date && !late) continue;
+      const short = s.posted ? [] : s.lines.filter(l => e.get('item', l.item)?.type !== 'service' && L.qtyOn(l.item, s.wh) + 0.0005 < l.qty).map(l => e.name('item', l.item));
+      cols[s.state === 'deliv' ? 'done' : s.state].push({ id: s.id, no: s.no, date: s.date, time: s.time, partner: e.name('partner', s.partner), order: e.get('order', s.order)?.no || null, car: s.car || e.name('vehicle', s.vehicle) || '', driver: s.driver, dphone: s.dphone, vol: s.vol, pal: s.pal, total: s.pay, state: s.state, how: s.how, object: s.object, lines: s.lines.map(text), late, short, block: s.posted ? null : e.creditBlock(s.partner, s.contract, s.pay, s.order) });
+    }
+    for (const k of Object.keys(cols)) cols[k].sort((a, b) => cmp(a.date, b.date) || cmp(a.time, b.time) || cmp(a.no, b.no));
+    const ready = [];
+    for (const o of e.all('order')) {
+      if (o._del || o.state !== 'work') continue;
+      const rem = remaining(o, e, true); if (!rem.length) continue;
+      const sh = e.shipped(o.id);
+      ready.push({ id: o.id, no: o.no, partner: e.name('partner', o.partner), ship: o.ship, how: o.how, object: o.object, vol: r3(sum(rem, l => e.get('item', l.item)?.type === 'product' ? l.qty : 0)), lines: rem.map(text), late: o.ship < t, stockOk: rem.every(l => e.get('item', l.item)?.type === 'service' || (st.get(l.item)?.have || 0) + 0.0005 >= l.qty), block: e.creditBlock(o.partner, o.contract, r2(Math.max(0, o.pay - sh.sum)), o.id) });
+    }
+    ready.sort((a, b) => cmp(a.ship, b.ship) || cmp(a.no, b.no));
+    const all = [...cols.plan, ...cols.load, ...cols.done];
+    return { date, today: t, cols, ready, totals: { cars: all.length, vol: r3(sum(all, x => x.vol)), pal: sum(all, x => x.pal), done: cols.done.length, doneVol: r3(sum(cols.done, x => x.vol)) } };
+  }
+
+  // ————— снабжение: чего и сколько купить —————
+  supply({ days = 14 } = {}) {
+    const e = this.eng, t = today(), L = e.ledger.ensure(); days = Math.min(Math.max(Number(days) || 14, 1), 90);
+    const to = addDays(t, days - 1), need = new Map(), used = new Map(), inc = new Map(), from = addDays(t, -30); let planned = 0;
+    for (const p of e.all('plan')) if (!p._del && p.date >= t && p.date <= to) { planned++; for (const what of ['material', 'pack']) for (const [k, v] of needFor(e, p.lines, what)) need.set(k, r3((need.get(k) || 0) + v)); }
+    for (const x of L.entries) if (x.date >= from && x.cr === '1310' && x.q && x.kind !== 'transfer') used.set(x.b.item, (used.get(x.b.item) || 0) + x.q);
+    for (const p of e.all('purchase')) if (!p._del && p.state === 'sent') {
+      const got = new Map(); for (const r of e.linked('purchase', p.id, 'receipt')) if (r.posted) for (const l of r.lines) got.set(l.item, (got.get(l.item) || 0) + l.qty);
+      for (const l of p.lines) { const d = Math.min(l.qty, got.get(l.item) || 0); got.set(l.item, (got.get(l.item) || 0) - d); if (l.qty - d > 0.0005) inc.set(l.item, r3((inc.get(l.item) || 0) + l.qty - d)); }
+    }
+    const rows = [];
+    for (const it of e.list('item', i => ['material', 'pack', 'spare', 'goods'].includes(i.type) && !i.off)) {
+      const have = r3(L.qtyOn(it.id)), daily = (used.get(it.id) || 0) / 30, nd = planned ? need.get(it.id) || 0 : r3(daily * days), min = it.min || 0, incoming = inc.get(it.id) || 0, lead = it.lead || 0;
+      if (!have && !nd && !min && !incoming && !daily) continue;
+      const step = it.unit === 'шт' || it.unit === 'мешок' ? 10 : 1;
+      let buy = Math.max(0, nd + min - have - incoming); buy = buy > 0 ? Math.ceil(buy / step - 1e-9) * step : 0;
+      const price = it.price || r2(L.avg(it.id) * (1 + e.vatNow() / 100)), left = daily > 0 ? Math.floor(Math.max(0, have) / daily) : null;
+      rows.push({ item: it.id, name: it.name, unit: it.unit, have, need: r3(nd), incoming, min, buy, daily: r3(daily), daysLeft: left, lead, supplier: it.supplier || null, supplierName: e.name('partner', it.supplier), price, sum: r2(buy * price), tone: have < 0 ? 'bad' : buy > 0 && left != null && left <= lead ? 'bad' : buy > 0 ? 'warn' : null });
+    }
+    rows.sort((a, b) => (b.buy > 0) - (a.buy > 0) || (a.daysLeft ?? 1e9) - (b.daysLeft ?? 1e9) || cmp(a.name, b.name));
+    return { days, planned, rows, total: r2(sum(rows, x => x.sum)) };
+  }
+  /** Создать черновики заказов поставщикам по потребности. */
+  orderneeds({ days, items } = {}, user) {
+    const e = this.eng, rows = this.supply({ days }).rows.filter(x => x.buy > 0 && (!items || items.includes(x.item)));
+    if (!rows.length) fail('Закупать нечего — сырья хватает');
+    const lost = rows.filter(x => !x.supplier);
+    if (lost.length) fail(`Не указан основной поставщик: ${lost.map(x => x.name).join(', ')}. Откройте карточку номенклатуры и выберите поставщика.`);
+    const groups = new Map(); for (const r of rows) { const g = groups.get(r.supplier); if (g) g.push(r); else groups.set(r.supplier, [r]); }
+    const made = [];
+    for (const [sup, list] of groups) {
+      const o = e.save('purchase', { partner: sup, ship: addDays(today(), Math.max(1, ...list.map(x => x.lead || 0))), lines: list.map(x => ({ item: x.item, qty: x.buy, price: x.price, sum: r2(x.buy * x.price) })) }, { user });
+      made.push({ id: o.id, no: o.no, partner: e.name('partner', sup), total: o.total });
+    }
+    return { made };
+  }
+
+  // ————— банк: разбор выписки и создание платежей —————
+  bankparse({ text } = {}) {
+    const e = this.eng, { head, docs } = parseBank(text);
+    if (!docs.length) fail('В файле не нашлось платежей. Нужна выписка в формате «1С» (текстовый файл, начинается со слов 1CClientBankExchange).');
+    const iik = s => String(s || '').replace(/\s/g, '').toUpperCase(), accounts = e.list('account', a => a.type !== 'cash');
+    const own = new Set([...(head.accounts || []).map(iik), ...accounts.map(a => iik(a.iik))].filter(Boolean)), ownBin = digits(e.org?.bin);
+    const byBin = new Map(), byName = new Map();
+    for (const p of e.list('partner')) { if (p.bin) byBin.set(digits(p.bin), p); byName.set(orgKey(p.name), p); if (p.full) byName.set(orgKey(p.full), p); }
+    const seen = new Set();
+    for (const k of ['payin', 'payout']) for (const o of e.all(k)) if (!o._del) seen.add([k, o.date, o.sum, o.doc || ''].join('|'));
+    const pick = (d, ...keys) => { for (const k of keys) if (d[k]) return d[k]; return ''; };
+    const side = (d, w) => ({ name: pick(d, w + 'Наименование', w + '1', w), bin: digits(pick(d, w + 'БИН_ИИН', w + 'БИН', w + 'ИИН', w + 'ИНН', w + 'БИНИИН')), iik: iik(pick(d, w + 'ИИК', w + 'РасчСчет', w + 'Счет')) });
+    const rows = docs.map((d, n) => {
+      const pay = side(d, 'Плательщик'), rec = side(d, 'Получатель');
+      const dir = own.has(rec.iik) ? 'in' : own.has(pay.iik) ? 'out' : ownBin && rec.bin === ownBin ? 'in' : ownBin && pay.bin === ownBin ? 'out' : d['ДатаПоступило'] ? 'in' : d['ДатаСписано'] ? 'out' : null;
+      const other = dir === 'out' ? rec : pay, date = parseDate(pick(d, dir === 'out' ? 'ДатаСписано' : 'ДатаПоступило', 'ДатаОперации', 'Дата')), amount = parseNum(d['Сумма']);
+      const purpose = [pick(d, 'НазначениеПлатежа'), d['НазначениеПлатежа1'], d['НазначениеПлатежа2']].filter(Boolean).join(' ').slice(0, 1000), no = pick(d, 'Номер', 'НомерДокумента');
+      const p = (other.bin && byBin.get(other.bin)) || byName.get(orgKey(other.name)) || null;
+      let order = null; const m = purpose.match(/ЗК[-\s№]*0*(\d{1,6})/i);
+      if (m && p && dir === 'in') order = e.linked('partner', p.id, 'order').find(o => Number(String(o.no).split('-').pop()) === Number(m[1])) || null;
+      const dup = !!date && seen.has([dir === 'out' ? 'payout' : 'payin', date, r2(amount || 0), no].join('|'));
+      const bad = !dir ? 'не понял, приход это или расход' : !date ? 'нет даты' : !(amount > 0) ? 'нет суммы' : null;
+      return { n: n + 1, dir, date, sum: r2(amount || 0), no, name: other.name, bin: other.bin, iik: other.iik, purpose, knp: pick(d, 'КодНазначенияПлатежа', 'КодНазПлатежа', 'КНП'), partner: p?.id || null, partnerName: p?.name || '', order: order?.id || null, orderNo: order?.no || '', article: e.article(dir === 'out' ? '3310' : '1210'), dup, bad, take: !dup && !bad };
+    });
+    const acc = accounts.find(a => a.iik && own.has(iik(a.iik)) && (head.accounts || []).map(iik).includes(iik(a.iik)));
+    return { account: acc?.id || null, from: parseDate(head['ДатаНачала']), to: parseDate(head['ДатаКонца']), rows, stats: { all: rows.length, inn: r2(sum(rows.filter(r => r.dir === 'in'), r => r.sum)), out: r2(sum(rows.filter(r => r.dir === 'out'), r => r.sum)), dup: rows.filter(r => r.dup).length, unknown: rows.filter(r => !r.partner && !r.bad).length } };
+  }
+  bankimport({ rows, account } = {}, user) {
+    const e = this.eng; if (!e.get('account', account)) fail('Выберите счёт, по которому пришла выписка');
+    let made = 0; const errors = [];
+    for (const r of rows || []) {
+      try {
+        let partner = r.partner || null;
+        if (!partner && r.create && r.name) { const d = e.dupes({ name: r.name, bin: r.bin })[0]; partner = d ? d.id : e.save('partner', { name: String(r.name).slice(0, 200), full: r.name, bin: r.bin || null, role: r.dir === 'in' ? 'client' : 'supplier', iik: r.iik || null }, { user, force: true }).id; }
+        if (r.dir === 'in') e.save('payin', { date: r.date, account, sum: r.sum, partner, article: r.article || e.article('1210'), order: r.order || null, doc: r.no || null, purpose: r.purpose || null }, { user, post: true });
+        else e.save('payout', { date: r.date, account, sum: r.sum, partner, article: r.article || e.article('3310'), doc: r.no || null, purpose: r.purpose || null, who: user.id }, { user, post: true });
+        made++;
+      } catch (err) { if (!err.user) throw err; errors.push({ n: r.n, msg: err.message }); }
+    }
+    return { made, errors };
+  }
+}
+
+/** Разбор текстовой выписки «1CClientBankExchange». Названия полей у банков отличаются — берём все известные варианты. */
+export function parseBank(text) {
+  const head = {}, docs = []; let cur = null;
+  for (const raw of String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const line = raw.trim(); if (!line) continue;
+    const i = line.indexOf('='), key = (i < 0 ? line : line.slice(0, i)).trim(), val = i < 0 ? '' : line.slice(i + 1).trim();
+    if (key === 'СекцияДокумент') { cur = { type: val }; continue; }
+    if (key === 'КонецДокумента') { if (cur) docs.push(cur); cur = null; continue; }
+    if (cur) cur[key] = val; else { head[key] = val; if (key === 'РасчСчет') (head.accounts ||= []).push(val); }
+  }
+  return { head, docs };
+}

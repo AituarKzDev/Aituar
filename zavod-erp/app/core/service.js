@@ -9,14 +9,15 @@ import { REPORTS } from './reports.js';
 import { Work } from './work.js';
 import { importRows, IMPORTS } from './import.js';
 
-const need = (user, kind, op = 'r') => { if (!KINDS[kind]) fail('Неизвестный вид данных'); if (!can(user, kind, op)) fail(op === 'r' ? 'Нет доступа к этому разделу' : 'Недостаточно прав. Обратитесь к администратору.', { code: 'rights' }); };
+const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
+const need = (user, kind, op = 'r') => { if (!has(KINDS, kind)) fail('Неизвестный вид данных'); if (!can(user, kind, op)) fail(op === 'r' ? 'Нет доступа к этому разделу' : 'Недостаточно прав. Обратитесь к администратору.', { code: 'rights' }); };
 
 export class Service {
   constructor(eng, host = {}) { this.eng = eng; this.host = host; this.work = new Work(eng, this); }
 
   call(method, params, user) {
+    if (!has(API, method)) fail('Неизвестная команда');
     const f = API[method];
-    if (!f) fail('Неизвестная команда');
     if (!user) fail('Войдите в программу', { code: 'auth' });
     return f.call(this, params || {}, user);
   }
@@ -407,8 +408,8 @@ const API = {
   },
   get({ kind, id }, user) { need(user, kind); const o = this.eng.get(kind, KINDS[kind].single || id); if (!o) { if (KINDS[kind].single) return this.pack(kind, defaults(kind, this.eng, user), user); fail('Запись не найдена — возможно, её удалили'); } return this.pack(kind, o, user); },
   make({ kind, base, copy, preset }, user) { need(user, kind, 'w'); return this.pack(kind, this.make(kind, { base, copy, preset }, user), user); },
-  refill({ kind, obj, field }, user) { need(user, kind, 'w'); const o = clone(obj); REFILL[kind]?.[field]?.(o, this.eng, this); calc(kind, o, this.eng); return { obj: this.mask(kind, o, user), names: this.names(kind, [o]) }; },
-  fill({ kind, obj, what }, user) { need(user, kind, 'w'); const o = clone(obj), f = FILL[kind]?.[what]; if (!f) fail('Нет такого заполнения'); f(o, this.eng, this); calc(kind, o, this.eng); return { obj: this.mask(kind, o, user), names: this.names(kind, [o]) }; },
+  refill({ kind, obj, field }, user) { need(user, kind, 'w'); const o = clone(obj); if (has(REFILL, kind) && has(REFILL[kind], field)) REFILL[kind][field](o, this.eng, this); calc(kind, o, this.eng); return { obj: this.mask(kind, o, user), names: this.names(kind, [o]) }; },
+  fill({ kind, obj, what }, user) { need(user, kind, 'w'); const o = clone(obj), f = has(FILL, kind) && has(FILL[kind], what) ? FILL[kind][what] : null; if (!f) fail('Нет такого заполнения'); f(o, this.eng, this); calc(kind, o, this.eng); return { obj: this.mask(kind, o, user), names: this.names(kind, [o]) }; },
   save({ kind, obj, post, rev, force }, user) {
     need(user, kind, 'w');
     const prev = obj?.id ? this.eng.get(kind, obj.id) : null, wasPosted = !!prev?.posted;
@@ -448,7 +449,7 @@ const API = {
     return { rows: out };
   },
   report({ name, params }, user) {
-    const R = REPORTS[name]; if (!R) fail('Нет такого отчёта'); if (!canReport(user, name)) fail('Нет доступа к этому отчёту', { code: 'rights' });
+    if (!has(REPORTS, name)) fail('Нет такого отчёта'); const R = REPORTS[name]; if (!canReport(user, name)) fail('Нет доступа к этому отчёту', { code: 'rights' });
     this.eng.ledger.ensure();
     return { name, title: R.title, about: R.about, ...R.run(this.eng, params || {}, user, this) };
   },
@@ -459,8 +460,8 @@ const API = {
   },
   home(p, user) { return this.work.home(user); },
   work({ name, ...p }, user) {
-    const W = { funnel: 'deal', plan: 'plan', ship: 'shipment', supply: 'purchase', autoplan: 'plan', applyplan: 'plan', split: 'shipment', bankparse: 'payin', bankimport: 'payin', orderneeds: 'purchase', chain: 'order', calcq: 'deal', closemonth: 'payin' }[name];
-    if (!W) fail('Нет такого рабочего места'); need(user, W, ['applyplan', 'split', 'orderneeds'].includes(name) ? 'w' : name === 'bankimport' ? 'p' : 'r');
+    const map = { funnel: 'deal', plan: 'plan', ship: 'shipment', supply: 'purchase', autoplan: 'plan', applyplan: 'plan', bankparse: 'payin', bankimport: 'payin', orderneeds: 'purchase' };
+    if (!has(map, name)) fail('Нет такого рабочего места'); const W = map[name]; need(user, W, ['applyplan', 'orderneeds'].includes(name) ? 'w' : name === 'bankimport' ? 'p' : 'r');
     return this.work[name](p, user);
   },
   importinfo(p, user) { return { kinds: IMPORTS.filter(x => can(user, x.kind, 'w')) }; },

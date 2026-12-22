@@ -236,11 +236,16 @@ export class Engine {
   /** Массовая загрузка: проверки и история не пишутся построчно, всё сохраняется разом. */
   batch(fn, note, user) {
     this.bulk = [];
-    let list;
-    try { fn(); list = this.bulk; } finally { this.bulk = false; }
+    let err = null;
+    try { fn(); } catch (e) { err = e; }
+    const list = this.bulk; this.bulk = false;
+    // даже при ошибке сохраняем то, что уже записано в память, — иначе память и база разойдутся
     const last = new Map(); for (const [k, o] of list) last.set(k + ':' + o.id, [k, o]);
-    this.store?.save([...last.values()], { at: nowISO(), user: user?.id || null, action: 'bulk', kind: null, id: null, title: note || 'Массовая загрузка', diff: [{ f: 'Записей', a: '', b: String(last.size) }] });
-    this.onChange?.({ kind: '*', action: 'bulk', by: user?.id || null });
+    if (last.size) {
+      this.store?.save([...last.values()], { at: nowISO(), user: user?.id || null, action: 'bulk', kind: null, id: null, title: note || 'Массовая загрузка', diff: [{ f: 'Записей', a: '', b: String(last.size) }] });
+      this.onChange?.({ kind: '*', action: 'bulk', by: user?.id || null });
+    }
+    if (err) throw err;
     return last.size;
   }
 
