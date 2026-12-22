@@ -4,6 +4,12 @@ import { mkdirSync, readdirSync, statSync, unlinkSync, copyFileSync, existsSync,
 import { join, basename } from 'node:path';
 import { today, nowISO } from '../app/core/util.js';
 
+/** Лишние ежедневные копии убираем: остаются 30 последних и по одной за каждый месяц. Копии, сделанные кнопкой, не трогаем. */
+function trim(dir) {
+  const months = new Set();
+  readdirSync(dir).filter(x => /^zavod-\d{4}-\d{2}-\d{2}\.db$/.test(x)).sort().reverse().forEach((x, i) => { const m = x.slice(6, 13), first = !months.has(m); months.add(m); if (i >= 30 && !first) unlinkSync(join(dir, x)); });
+}
+
 export class Store {
   constructor(dir) {
     mkdirSync(join(dir, 'backups'), { recursive: true });
@@ -64,12 +70,12 @@ export class Store {
   }
   backups() {
     const d = join(this.dir, 'backups');
-    return readdirSync(d).filter(f => /^zavod-.*\.db$/.test(f)).map(name => { const s = statSync(join(d, name)); return { name, size: s.size, at: s.mtimeMs }; }).sort((a, b) => b.at - a.at);
+    return readdirSync(d).filter(f => /^zavod-.*\.db$/.test(f)).map(name => { const s = statSync(join(d, name)); return { name, size: s.size, at: nowISO(s.mtime) }; }).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : a.name < b.name ? 1 : -1);
   }
   /** Вторая копия — на флешку или другой диск. Не вышло (флешку вынули) — запоминаем, чтобы предупредить. */
   second(b, dir) {
-    try { mkdirSync(dir, { recursive: true }); copyFileSync(b.file, join(dir, b.name)); this.meta('copyAt', nowISO()); this.meta('copyErr', ''); return null; }
-    catch (e) { const why = { ENOENT: 'папка не найдена', EACCES: 'нет прав на запись', EPERM: 'нет прав на запись', EROFS: 'диск только для чтения', ENOSPC: 'на диске нет места' }[e.code] || e.message; this.meta('copyErr', why); return why; }
+    try { if (!existsSync(dir)) mkdirSync(dir); copyFileSync(b.file, join(dir, b.name)); trim(dir); this.meta('copyAt', nowISO()); this.meta('copyErr', ''); return null; }
+    catch (e) { const why = { ENOENT: 'папка не найдена', ENOTDIR: 'папка не найдена', EEXIST: 'папка не найдена', EACCES: 'нет прав на запись', EPERM: 'нет прав на запись', EROFS: 'диск только для чтения', ENOSPC: 'на диске нет места' }[e.code] || e.message; this.meta('copyErr', why); return why; }
   }
   /** Ежедневная копия: храним 30 последних дней и по одной за каждый месяц. */
   daily(copyTo) {
@@ -77,9 +83,7 @@ export class Store {
     if (this.meta('backupDay') === today()) { if (copyTo && this.meta('copyErr') && this.path(name)) this.second({ file: this.path(name), name }, copyTo); return null; }
     const b = this.backup(); this.meta('backupDay', today());
     if (copyTo) b.warn = this.second(b, copyTo);
-    const auto = this.backups().filter(x => /^zavod-\d{4}-\d{2}-\d{2}\.db$/.test(x.name)).sort((a, b) => a.name < b.name ? 1 : -1), months = new Set();
-    auto.forEach((x, i) => { const m = x.name.slice(6, 13), first = !months.has(m); months.add(m); if (i >= 30 && !first) unlinkSync(join(this.dir, 'backups', x.name)); });
-    return b;
+    trim(join(this.dir, 'backups')); return b;
   }
   path(name) { return /^zavod-[\w-]+\.db$/.test(name) && basename(name) === name && existsSync(join(this.dir, 'backups', name)) ? join(this.dir, 'backups', name) : null; }
   close() { try { this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); this.db.close(); } catch { /* уже закрыта */ } }

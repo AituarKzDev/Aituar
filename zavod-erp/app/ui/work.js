@@ -1,6 +1,6 @@
 // Рабочие места: главная, воронка, план и автоклавы, отгрузка, закупки, банк, быстрая продажа.
 import { h, icon, put, btn, chip, menu, toast, oops, later, local, spinner, empty, dialog, ask, insist, field } from './dom.js';
-import { S, call, work, ctx, nameOf, card, newKey } from './api.js';
+import { S, T, call, work, ctx, nameOf, card, newKey } from './api.js';
 import { editor, pickPop, numText } from './fields.js';
 import { go, create, open } from './shell.js';
 import { tiles, block, val, pallets } from './blocks.js';
@@ -28,18 +28,24 @@ const act = (kind, id, name, args) => call('act', { kind, id, act: name, args },
 // ————— главная —————
 export async function homeView(tab) {
   const start = h('div');
-  await frame(tab, 'Рабочий стол', longDay(today()), [], () => call('home'), d => [
+  // первые шаги после установки и предупреждение о копиях: сверяем при каждом обновлении экрана
+  const notice = () => {
+    if (S.mode !== 'server') return;
+    if (isBoss(S.user) && !S.org.demo && !local.get('started')) return checklist(start, notice);
+    if (S.user.role === 'admin') T.raw('backups').then(r => put(start, r.copyErr && h('p.note', h('b.t-bad', 'Вторая резервная копия не записана: ' + r.copyErr + '. '), h('button.link', { type: 'button', onclick: () => go('s-backup') }, 'Открыть резервные копии')))).catch(() => {});
+  };
+  const run = frame(tab, 'Рабочий стол', longDay(today()), [], () => call('home'), d => [
     start, tiles(d.tiles),
-    h('div.split', h('section.block', h('h3', 'Требует внимания'), d.todo.length ? h('ul.todo', d.todo.map(x => h('li', h('button', { type: 'button', class: x.tone, onclick: () => open(x.open) }, icon(x.tone === 'bad' ? 'warn' : 'flag'), h('span', x.text, x.sub && h('small', x.sub)), icon('right'))))) : h('p.none', 'Срочного нет: сроки, долги и платежи в порядке.'), d.more > 0 && h('p.hint', `И ещё ${d.more}. Сначала показано самое срочное.`)), h('div', d.blocks.map(block)))])();
-  if (isBoss(S.user) && S.mode === 'server' && !S.org.demo && !local.get('started')) checklist(start);
+    h('div.split', h('section.block', h('h3', 'Требует внимания'), d.todo.length ? h('ul.todo', d.todo.map(x => h('li', h('button', { type: 'button', class: x.tone, onclick: () => open(x.open) }, icon(x.tone === 'bad' ? 'warn' : 'flag'), h('span', x.text, x.sub && h('small', x.sub)), icon('right'))))) : h('p.none', 'Срочного нет: сроки, долги и платежи в порядке.'), d.more > 0 && h('p.hint', `И ещё ${d.more}. Сначала показано самое срочное.`)), h('div', d.blocks.map(block)))]);
+  tab.refresh = how => { notice(); return run(how); }; notice(); await run();
 }
 /** Первые шаги после установки: что заполнить, чтобы программа начала считать. */
-async function checklist(el) {
+async function checklist(el, notice) {
   const n = async (kind, where) => (await call('list', { kind, where, limit: 1 }).catch(() => ({ total: 0 }))).total;
-  const [pt, op, us] = await Promise.all([n('partner'), n('opening'), n('user')]), org = S.org;
-  const steps = [[!!org.bin, 'Впишите реквизиты завода', 'Название, БИН, адрес и счёт попадут в счета, договоры и накладные', 'd-org-main'], [us > 1, 'Заведите сотрудников', 'Каждому — свой вход и роль: менеджер, склад, производство, бухгалтерия', 'l-user'], [(S.look.item || []).some(i => i._upd > i._at) || (S.prices[0]?.rev || 0) > 1, 'Проверьте номенклатуру и цены', 'Блоки, сырьё и прайс уже внесены как пример — замените своими', 'l-price'], [(S.look.recipe || []).some(r => r.rev > 1), 'Впишите свою рецептуру', 'Нормы сырья на 1 м³ — от них зависят списание и себестоимость', 'l-recipe'], [pt > 0, 'Загрузите клиентов и поставщиков', 'Из Excel или по одному', 's-import'], [op > 0, 'Введите остатки на начало', 'Склад, деньги, долги клиентов и поставщикам', 'l-opening']];
-  const left = steps.filter(x => !x[0]).length; if (!left) return local.set('started', true);
-  put(el, h('section.block.start', h('header', h('h3', `Запуск программы: осталось ${count(left, 'шаг', 'шага', 'шагов')}`), h('button.link', { type: 'button', onclick: () => { local.set('started', true); put(el); } }, 'Скрыть')), h('ol', steps.map(([ok, t, sub, r]) => h('li', { class: ok ? 'ok' : '' }, h('button', { type: 'button', onclick: () => go(r) }, icon(ok ? 'ok' : 'dot'), h('span', t, h('small', sub)), icon('right')))))));
+  const adm = S.user.role === 'admin', [pt, op, us, bk] = await Promise.all([n('partner'), n('opening'), n('user'), adm ? T.raw('backups').catch(() => ({})) : {}]), org = S.org;
+  const steps = [[!!org.bin, 'Впишите реквизиты завода', 'Название, БИН, адрес и счёт попадут в счета, договоры и накладные', 'd-org-main'], [us > 1, 'Заведите сотрудников', 'Каждому — свой вход и роль: менеджер, склад, производство, бухгалтерия', 'l-user'], [(S.look.item || []).some(i => i._upd > i._at) || (S.prices[0]?.rev || 0) > 1, 'Проверьте номенклатуру и цены', 'Блоки, сырьё и прайс уже внесены как пример — замените своими', 'l-price'], [(S.look.recipe || []).some(r => r.rev > 1), 'Впишите свою рецептуру', 'Нормы сырья на 1 м³ — от них зависят списание и себестоимость', 'l-recipe'], [pt > 0, 'Загрузите клиентов и поставщиков', 'Из Excel или по одному', 's-import'], [op > 0, 'Введите остатки на начало', 'Склад, деньги, долги клиентов и поставщикам', 'l-opening'], ...(adm ? [[!!bk.copyTo, 'Включите вторую резервную копию', 'На флешку или другой компьютер, чтобы не потерять всё, если сломается диск', 's-backup']] : [])];
+  const left = steps.filter(x => !x[0]).length; if (!left) { local.set('started', true); return put(el); }
+  put(el, h('section.block.start', h('header', h('h3', `Запуск программы: осталось ${count(left, 'шаг', 'шага', 'шагов')}`), h('button.link', { type: 'button', onclick: () => { local.set('started', true); put(el); notice?.(); } }, 'Скрыть')), h('ol', steps.map(([ok, t, sub, r]) => h('li', { class: ok ? 'ok' : '' }, h('button', { type: 'button', onclick: () => go(r) }, icon(ok ? 'ok' : 'dot'), h('span', t, h('small', sub)), icon('right')))))));
 }
 
 // ————— воронка —————

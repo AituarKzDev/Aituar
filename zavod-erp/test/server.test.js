@@ -6,7 +6,6 @@ import { mkdtempSync, rmSync, readdirSync, writeFileSync, mkdirSync } from 'node
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
 import { Store } from '../server/store.js';
 
 const main = join(dirname(fileURLToPath(import.meta.url)), '..', 'server.js');
@@ -89,5 +88,29 @@ test('вторая копия: пишется на другой диск, а е�
   try {
     const b = s.daily(join(blocked, 'copy')); assert.ok(b.name && b.warn, 'о неудаче нужно сказать'); assert.ok(s.meta('copyErr')); assert.equal(s.backups().length, 1, 'основная копия всё равно есть');
     assert.equal(s.daily(usb), null, 'вторая за день не делается'); assert.ok(readdirSync(usb).includes(b.name), 'но на флешку копия дописалась'); assert.equal(s.meta('copyErr'), ''); assert.ok(s.meta('copyAt'));
+  } finally { s.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('вторая копия задаётся с экрана: проверяется сразу, чужих и бесполезных папок не принимает', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zavod-')), data = join(dir, 'data'), usb = join(dir, 'usb'); const s = await start(data);
+  try {
+    const a = s.client(); await a.api('setup', { name: 'Завод', user: 'Босс', login: 'boss', password: 'секрет-123' }); const set = async d => (await a.api('copyto', { dir: d })), now = async () => (await a.api('backups')).r;
+    assert.match((await set('usb')).error.message, /путь целиком/); assert.match((await set(join(data, 'backups'))).error.message, /папка самой программы/); assert.match((await set(join(dir, 'нет', 'нет'))).error.message, /папка не найдена/);
+    assert.deepEqual([(await now()).copyTo, (await now()).copyErr], [null, null], 'неудачная папка не запоминается');
+    assert.equal((await set(usb)).r.ok, true); assert.equal(readdirSync(usb).length, 1, 'первая копия сразу на месте'); assert.equal((await now()).copyTo, usb);
+    await new Promise(r => setTimeout(r, 1100)); assert.equal((await a.api('backup')).r.warn, null); assert.equal(readdirSync(usb).length, 2);
+    await a.call('save', { kind: 'user', obj: { name: 'Продавец', login: 'prod', role: 'sales' } }).then(u => a.api('setpass', { id: u.obj.id, password: 'пароль-1' })); const b = s.client(); await b.api('login', { login: 'prod', password: 'пароль-1' });
+    assert.match((await b.api('copyto', { dir: usb })).error.message, /администратор/);
+    assert.equal((await set('')).r.ok, true); assert.equal((await now()).copyTo, null);
+  } finally { await s.stop(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('флешка не забивается: остаются 30 дней и по одной копии за месяц, ручные копии целы', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zavod-')), usb = join(dir, 'usb'); mkdirSync(usb); const s = new Store(join(dir, 'data'));
+  try {
+    for (let m = 1; m <= 6; m++) for (let d = 1; d <= 28; d++) writeFileSync(join(usb, `zavod-2020-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}.db`), 'x');
+    writeFileSync(join(usb, 'zavod-2020-01-05-101010.db'), 'x'); writeFileSync(join(usb, 'фото.jpg'), 'x'); s.daily(usb); const left = readdirSync(usb);
+    assert.ok(left.includes('фото.jpg') && left.includes('zavod-2020-01-05-101010.db')); const auto = left.filter(x => /^zavod-\d{4}-\d\d-\d\d\.db$/.test(x)).sort();
+    assert.equal(auto.length, 34, 'сегодня + 29 дней и последние дни четырёх старых месяцев'); assert.deepEqual(auto.slice(0, 4), ['zavod-2020-01-28.db', 'zavod-2020-02-28.db', 'zavod-2020-03-28.db', 'zavod-2020-04-28.db']);
   } finally { s.close(); rmSync(dir, { recursive: true, force: true }); }
 });

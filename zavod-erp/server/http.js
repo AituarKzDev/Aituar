@@ -1,8 +1,8 @@
 // Сеть: отдаёт экраны программы и принимает команды. Только встроенные средства Node.js, без чужих библиотек.
 import { createServer } from 'node:http';
 import { createServer as createSecure } from 'node:https';
-import { readFileSync, readdirSync, statSync, createReadStream, appendFileSync } from 'node:fs';
-import { join, extname, relative, sep } from 'node:path';
+import { readFileSync, readdirSync, statSync, createReadStream, appendFileSync, realpathSync } from 'node:fs';
+import { join, extname, relative, sep, isAbsolute, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createHash, randomInt } from 'node:crypto';
 import { Engine } from '../app/core/engine.js';
@@ -35,7 +35,7 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
     info: user => ({ mode: 'server', version: VERSION, mustPass: auth.must(user), ...(user.role === 'admin' ? { noPass: eng.list('user').filter(u => !auth.has().has(u.id)).map(u => u.id) } : {}) }),
   });
   const log = (msg, e) => { try { appendFileSync(join(dataDir, 'errors.log'), `${nowISO()} ${msg}\n${e?.stack || e || ''}\n`); } catch { /* диск недоступен */ } };
-  const setupCode = String(randomInt(100000, 999999));
+  const setupCode = String(randomInt(100000, 999999)), copyTo = () => backupDir || store.meta('copyTo') || null;
   const ready = () => eng.list('user').length > 0;
 
   // ————— мгновенные обновления на всех экранах —————
@@ -84,8 +84,18 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
     },
     async password(p, u, req) { await auth.change(u, String(p.old ?? ''), p.password, cookie(req)); return { ok: true }; },
     async setpass(p, u) { admin(u); await auth.set(p.id, p.password, p.id !== u.id); store.log(u.id, 'password', 'Задан пароль: ' + eng.name('user', p.id)); return { ok: true }; },
-    async backups(p, u) { admin(u); return { rows: store.backups(), dir: join(dataDir, 'backups'), copyTo: backupDir || null, copyAt: store.meta('copyAt') || null, copyErr: store.meta('copyErr') || null }; },
-    async backup(p, u) { admin(u); const b = store.backup(nowISO().slice(11, 19).replace(/:/g, '')), warn = backupDir ? store.second(b, backupDir) : null; store.log(u.id, 'backup', 'Резервная копия ' + b.name); return { name: b.name, size: b.size, warn }; },
+    async backups(p, u) { admin(u); return { rows: store.backups(), dir: join(dataDir, 'backups'), copyTo: copyTo(), fixed: !!backupDir, win: process.platform === 'win32', copyAt: store.meta('copyAt') || null, copyErr: store.meta('copyErr') || null }; },
+    async backup(p, u) { admin(u); const b = store.backup(nowISO().slice(11, 19).replace(/:/g, '')), warn = copyTo() ? store.second(b, copyTo()) : null; store.log(u.id, 'backup', 'Резервная копия ' + b.name); return { name: b.name, size: b.size, warn }; },
+    /** Куда класть вторую копию. Сразу пробуем записать: ошибка видна сейчас, а не когда копия понадобится. */
+    async copyto(p, u) {
+      admin(u); if (backupDir) fail('Папка второй копии задана при запуске программы, поменяйте её там же');
+      const dir = String(p.dir || '').trim().replace(/^"(.*)"$/, '$1'); if (!dir) { store.meta('copyTo', ''); store.meta('copyErr', ''); store.log(u.id, 'backup', 'Вторая копия выключена'); return { ok: true }; }
+      if (!isAbsolute(dir)) fail(process.platform === 'win32' ? 'Напишите путь целиком, например E:\\ZavodPult' : 'Напишите путь целиком, например /mnt/usb/zavod');
+      const real = d => { try { d = realpathSync.native(d); } catch { d = resolve(d); } return (process.platform === 'win32' ? d.toLowerCase() : d) + sep; };
+      if (real(dir).startsWith(real(dataDir))) fail('Это папка самой программы. Нужен другой диск, флешка или другой компьютер.');
+      const b = store.backup(nowISO().slice(11, 19).replace(/:/g, '')), why = store.second(b, dir); if (why) { store.meta('copyErr', ''); fail(`Не получилось записать в «${dir}»: ${why}`); }
+      store.meta('copyTo', dir); store.log(u.id, 'backup', 'Вторая копия: ' + dir); return { ok: true, same: statSync(dir).dev === statSync(dataDir).dev };
+    },
     /** Закончили знакомство: демо-данные убрать, начать с чистого завода. Перед этим делается копия. */
     async reset(p, u, req, res) {
       admin(u); if (norm(p.confirm) !== 'начать чисто') fail('Напишите слова «начать чисто»', { code: 'fields', fields: { confirm: 'начать чисто' } });
@@ -129,12 +139,12 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
       send(req, res, 200, { r: await API[name](p, user, req, res) ?? null });
     } catch (e) {
       if (e?.user) { const { message, code, fields, canForce, list } = e; return send(req, res, 200, { error: { message, code, fields, canForce, list } }); }
-      log('Ошибка в ' + name, e); console.error(e); send(req, res, 500, { error: { message: 'Внутренняя ошибка программы. Запись — в файле errors.log.', code: 'server' } });
+      log('Ошибка в ' + name, e); if (process.platform !== 'win32') console.error(e); send(req, res, 500, { error: { message: 'Внутренняя ошибка программы. Запись — в файле errors.log.', code: 'server' } });
     }
   }
   const h = (req, res) => handle(req, res).catch(e => { log('Сбой запроса', e); if (!res.headersSent) res.writeHead(500); res.end(); });
   const server = tls ? createSecure(tls, h) : createServer(h);
   server.headersTimeout = 20000; server.requestTimeout = 120000;
-  return { server, eng, svc, auth, setupCode, ready, stop() { clearInterval(beat); for (const x of live) x.res.end(); server.close(); server.closeAllConnections?.(); store.close(); } };
+  return { server, eng, svc, auth, setupCode, ready, copyTo, log, stop() { clearInterval(beat); for (const x of live) x.res.end(); server.close(); server.closeAllConnections?.(); store.close(); } };
 }
 export { isBoss };

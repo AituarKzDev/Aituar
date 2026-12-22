@@ -63,7 +63,7 @@ export const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pa
 let fakeToday = null;
 export const setToday = s => { fakeToday = s; };
 export const today = () => fakeToday || iso(new Date());
-export const nowISO = () => { const d = new Date(); return iso(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); };
+export const nowISO = (d = new Date()) => iso(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
 export const toDate = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d, 12); };
 export const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && iso(toDate(s)) === s;
 export const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
