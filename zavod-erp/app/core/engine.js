@@ -15,6 +15,7 @@ export class Engine {
     this.store = store;
     this.data = {}; for (const k of Object.keys(KINDS)) this.data[k] = new Map();
     this.back = new Map();     // 'вид:id' → Set('вид:id') — кто ссылается
+    this.talk = new Map();     // 'вид:id' → Set('note:id' | 'file:id') — обсуждение и файлы записи
     this.pm = new Map();       // месяц → Map(ключ → {kind, o}) проведённые документы
     this.seq = {};             // счётчики номеров
     this.version = 1; this.cache = new Map();
@@ -55,6 +56,7 @@ export class Engine {
   }
   _put(kind, o, prev = this.data[kind].get(o.id)) {
     const key = kind + ':' + o.id;
+    if (KINDS[kind].sys) { if (prev && prev.of !== o.of) this.talk.get(prev.of)?.delete(key); let s = this.talk.get(o.of); if (!s) this.talk.set(o.of, s = new Set()); s.add(key); this.data[kind].set(o.id, o); return; }
     if (prev) { for (const r of this._refs(kind, prev)) this.back.get(r)?.delete(key); if (prev.posted) this.pm.get(monthOf(prev.date))?.delete(key); }
     this.data[kind].set(o.id, o);
     for (const r of this._refs(kind, o)) { let s = this.back.get(r); if (!s) this.back.set(r, s = new Set()); s.add(key); }
@@ -64,6 +66,7 @@ export class Engine {
   }
   _drop(kind, id) {
     const o = this.data[kind].get(id), key = kind + ':' + id; if (!o) return;
+    if (KINDS[kind].sys) { this.talk.get(o.of)?.delete(key); this.data[kind].delete(id); return; }
     for (const r of this._refs(kind, o)) this.back.get(r)?.delete(key);
     if (o.posted) this.pm.get(monthOf(o.date))?.delete(key);
     this.data[kind].delete(id); this.version++;
@@ -188,6 +191,8 @@ export class Engine {
     const o = { ...clone(prev), ...patch, rev: prev.rev + 1, _upd: nowISO(), _updBy: opts.user?.id || null };
     return this._commit(kind, o, prev, opts, opts.action || 'edit');
   }
+  /** Служебная отметка без записи в журнал и без новой версии: «прочитано». */
+  quiet(kind, id, patch) { const prev = this._need(kind, id), o = Object.freeze({ ...prev, ...patch }); this._put(kind, o, prev); this.store?.save([[kind, o]], []); return o; }
   remove(kind, id, opts = {}) {
     if (kind !== 'shipment') return this._remove(kind, id, opts);
     return this.atomic(() => { const was = this._need(kind, id), o = this._remove(kind, id, opts); this._orderState(o, was, opts.user); return o; });
@@ -201,7 +206,7 @@ export class Engine {
     this._lock(kind, prev, null, opts);
     const o = { ...clone(prev), _del: true, rev: prev.rev + 1, _upd: nowISO(), _updBy: opts.user?.id || null };
     if (o.posted) { o.posted = false; const sf = KINDS[kind].stateField; if (sf) o[sf] = KINDS[kind].unpostState; }
-    return this._commit(kind, o, prev, opts, 'delete');
+    return this._commit(kind, o, prev, opts, opts.action || 'delete');
   }
   restore(kind, id, opts = {}) {
     const prev = this._need(kind, id); if (!prev._del) return prev;
@@ -245,7 +250,7 @@ export class Engine {
       }
       if (!this.txn) this.store?.save([[kind, o]], this._audit(kind, o, prev, action, opts));
     } catch (e) { undo(); throw e; }
-    const c = { kind, id: o.id, action, by: opts.user?.id || null, title: docTitle(kind, o) };
+    const c = { kind, id: o.id, action, by: opts.user?.id || null, title: docTitle(kind, o), ...(K.sys ? { of: o.of, ...(kind === 'note' && action === 'note' ? { to: o.to } : {}) } : {}) };
     if (this.txn) this.txn.push({ o, undo, c, a: this._audit(kind, o, prev, action, opts) }); else this.onChange?.(c);
     return o;
   }
@@ -304,7 +309,11 @@ export class Engine {
     for (const [t, T] of Object.entries(K.tables)) if (JSON.stringify(o[t] || []) !== JSON.stringify(prev[t] || [])) r.push({ f: T.label, a: this._rows(T, prev[t]), b: this._rows(T, o[t]) });
     return r.slice(0, 40);
   }
-  _audit(kind, o, prev, action, opts) { return { at: nowISO(), user: opts.user?.id || null, action, kind, id: o.id, title: docTitle(kind, o), diff: this.diff(kind, o, prev) }; }
+  _audit(kind, o, prev, action, opts) {
+    // сообщения и файлы попадают в историю той записи, к которой относятся
+    if (KINDS[kind].sys && action !== 'merge') { const i = o.of.indexOf(':'), pk = o.of.slice(0, i), pi = o.of.slice(i + 1); return { at: nowISO(), user: opts.user?.id || null, action, kind: pk, id: pi, title: docTitle(pk, this.get(pk, pi)), diff: [{ f: kind === 'file' ? 'Файл' : 'Сообщение', a: '', b: kind === 'file' ? o.name : String(o.text).slice(0, 200) }] }; }
+    return { at: nowISO(), user: opts.user?.id || null, action, kind, id: o.id, title: docTitle(kind, o), diff: this.diff(kind, o, prev) };
+  }
 
   // ————— серверные дополнения при записи —————
   _server(kind, o, prev) {

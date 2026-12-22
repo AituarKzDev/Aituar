@@ -22,6 +22,11 @@ async function net(name, body, tries = 1) {
 }
 const server = {
   raw: net,
+  async upload(kind, id, f) {
+    let r; try { r = await fetch(`api/upload?${new URLSearchParams({ kind, id, name: f.name })}`, { method: 'POST', headers: { 'content-type': f.type || 'application/octet-stream', 'x-zavod': '1' }, body: f }); } catch { throw new UserError('Нет связи с сервером завода. Файл не загружен — повторите.', { code: 'net' }); }
+    const j = await r.json().catch(() => null); if (!j) throw new UserError(`Файл не загружен (код ${r.status})`, { code: 'net' }); if (j.error) { if (j.error.code === 'auth') emit('auth'); throw new UserError(j.error.message, j.error); } return j.r;
+  },
+  fileUrl: id => 'api/file/' + id,
   call: (m, p, key) => net('call', { m, p, k: key }, key || !['save', 'post', 'act', 'import', 'work'].includes(m) ? 3 : 1),
   live() {
     let es, was = false;
@@ -32,7 +37,7 @@ const server = {
 };
 
 // ————— демо в браузере: тот же учёт, только данные лежат в памяти вкладки —————
-const wipe = () => { for (const k of ['demo', 'tabs', ...local.keys('draft-')]) local.set(k, null); };
+const wipe = () => { for (const k of ['demo', 'tabs', ...local.keys('draft-'), ...local.keys('file-')]) local.set(k, null); };
 const demo = {
   async start() {
     if (this.svc) return;
@@ -55,6 +60,13 @@ const demo = {
     if (name === 'reset') { wipe(); location.hash = ''; location.reload(); return {}; }
     throw new UserError('В демо это отключено. В рабочей программе на вашем компьютере это работает.');
   },
+  /** Содержимое файлов в демо живёт, пока открыта страница; небольшие запоминает браузер. */
+  blobs: new Map(),
+  async upload(kind, id, f) {
+    const fid = uid(), r = await this.call('attach', { kind, id, name: f.name, mime: f.type, size: f.size, fid }); this.blobs.set(fid, URL.createObjectURL(f));
+    if (f.size < 150000) { const rd = new FileReader(); rd.onload = () => local.set('file-' + fid, rd.result); rd.readAsDataURL(f); } return r;
+  },
+  fileUrl(id) { return this.blobs.get(id) || local.get('file-' + id) || null; },
   live() {}, stop() {},
 };
 export const T = S.mode === 'demo' ? demo : server;

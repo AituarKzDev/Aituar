@@ -5,7 +5,7 @@ import { KINDS, ACC, STAGES, LOST, SOURCES, DOWN, RES, optLabel, docTitle, itemA
 import { sees, can } from './rights.js';
 import { settle } from './ledger.js';
 import { remaining } from './service.js';
-import { P, C, kpi, table, sumRow, monthsOf, chart, period, inP, axis, series, acc, accq, openLink, name, mgrOf } from './kit.js';
+import { P, C, kpi, table, sumRow, monthsOf, chart, period, inP, axis, series, acc, accq, openLink, name, mgrOf, headOf, groupOf } from './kit.js';
 import { TAX } from './reports-tax.js';
 import { checkReport } from './check.js';
 export { period };
@@ -24,25 +24,26 @@ function taxDue(e, tax, input, per, planned = 0) {
 export const REPORTS = {
   sales: {
     title: 'Продажи', about: 'Отгружено за период без НДС: по клиентам, продукции, менеджерам, дням.',
-    params: [P.period(), P.partner, P.manager, P.group([['partner', 'По клиентам'], ['item', 'По продукции'], ['manager', 'По менеджерам'], ['day', 'По дням']], 'partner')],
+    params: [P.period(), P.partner, P.manager, P.group([['partner', 'По клиентам'], ['head', 'По группам компаний'], ['item', 'По продукции'], ['manager', 'По менеджерам'], ['day', 'По дням']], 'partner')],
     run(e, p, user) {
-      const pr = period(p), ax = axis(pr), g = p.group || 'partner', cost = sees(user, 'cost');
+      const pr = period(p), ax = axis(pr), g = p.group || 'partner', cost = sees(user, 'cost'), own = p.partner && (g === 'head' ? groupOf(e, p.partner) : new Set([p.partner])), of = e.memo('heads', () => new Map());
+      const top = id => { let h = of.get(id); if (!h) of.set(id, h = headOf(e, id)); return h; };
       const rows = new Map(), tl = new Map(), tlQ = new Map(); let rev = 0, cogs = 0, vol = 0, pal = 0, vat = 0, docs = new Set();
       for (const x of e.ledger.entries) {
         const sale = x.cr === '6010', back = x.dr === '6020', cost = x.dr === '7010', undo = x.cr === '7010'; if (!sale && !back && !cost && !undo) continue;
         if (!inP(x, pr)) continue; const a = x.a, sgn = back || undo ? -1 : 1;
-        if (p.partner && a.partner !== p.partner) continue; if (p.manager && a.mgr !== p.manager) continue;
-        const key = g === 'day' ? x.date : g === 'item' ? a.item : g === 'manager' ? a.mgr || '' : a.partner;
+        if (own && !own.has(a.partner)) continue; if (p.manager && a.mgr !== p.manager) continue;
+        const key = g === 'day' ? x.date : g === 'item' ? a.item : g === 'manager' ? a.mgr || '' : g === 'head' ? top(a.partner) : a.partner;
         let r = rows.get(key); if (!r) rows.set(key, r = { key, vol: 0, rev: 0, cogs: 0, docs: new Set() });
         if (cost || undo) { r.cogs = r2(r.cogs + sgn * x.v); cogs += sgn * x.v; continue; }
         r.rev = r2(r.rev + sgn * x.v); rev += sgn * x.v; acc(tl, ax.key(x.date), sgn * x.v);
         if (x.q) { r.vol = r3(r.vol + sgn * x.q); vol += sgn * x.q; accq(tlQ, ax.key(x.date), sgn * x.q); }
         if (sale) { r.docs.add(x.id); docs.add(x.id); }
       }
-      const mine = s => s.posted && inP(s, pr) && (!p.partner || s.partner === p.partner) && (!p.manager || mgrOf(e, s) === p.manager);
+      const mine = s => s.posted && inP(s, pr) && (!own || own.has(s.partner)) && (!p.manager || mgrOf(e, s) === p.manager);
       for (const s of e.list('shipment', mine)) { pal += s.pal || 0; vat += s.vatSum || 0; } for (const s of e.list('return', mine)) vat -= s.vatSum || 0;
-      const list = [...rows.values()].map(r => ({ name: g === 'day' ? fdate(r.key) : g === 'item' ? (r.key === 'deliv' ? 'Доставка' : name(e, 'item', r.key)) : g === 'manager' ? (r.key ? name(e, 'user', r.key) : 'Без менеджера') : name(e, 'partner', r.key), vol: r.vol, rev: r.rev, cogs: r.cogs, margin: r2(r.rev - r.cogs), pct: r.rev ? r2((r.rev - r.cogs) / r.rev * 100) : 0, docs: r.docs.size, avg: r.vol ? r2(r.rev / r.vol) : null, _open: g === 'partner' ? openLink('partner', r.key) : g === 'item' && r.key !== 'deliv' ? openLink('item', r.key) : null })).sort((a, b) => b.rev - a.rev);
-      const cols = [C.s('name', { partner: 'Клиент', item: 'Продукция', manager: 'Менеджер', day: 'День' }[g]), C.n('vol', 'м³'), C.i('docs', 'Отгрузок'), C.m('rev', 'Выручка без НДС'), C.m('avg', 'Средняя цена за м³')];
+      const list = [...rows.values()].map(r => ({ name: g === 'day' ? fdate(r.key) : g === 'item' ? (r.key === 'deliv' ? 'Доставка' : name(e, 'item', r.key)) : g === 'manager' ? (r.key ? name(e, 'user', r.key) : 'Без менеджера') : name(e, 'partner', r.key), vol: r.vol, rev: r.rev, cogs: r.cogs, margin: r2(r.rev - r.cogs), pct: r.rev ? r2((r.rev - r.cogs) / r.rev * 100) : 0, docs: r.docs.size, avg: r.vol ? r2(r.rev / r.vol) : null, _open: g === 'partner' || g === 'head' ? openLink('partner', r.key) : g === 'item' && r.key !== 'deliv' ? openLink('item', r.key) : null })).sort((a, b) => b.rev - a.rev);
+      const cols = [C.s('name', { partner: 'Клиент', head: 'Клиент или группа', item: 'Продукция', manager: 'Менеджер', day: 'День' }[g]), C.n('vol', 'м³'), C.i('docs', 'Отгрузок'), C.m('rev', 'Выручка без НДС'), C.m('avg', 'Средняя цена за м³')];
       if (cost) cols.push(C.m('cogs', 'Себестоимость'), C.m('margin', 'Маржа'), C.p('pct', 'Маржа, %'));
       return { params: this.params, blocks: [
         { type: 'kpi', items: [kpi('Отгружено', vol, 'n', { unit: 'м³' }), kpi('Выручка без НДС', rev), kpi('НДС в отгрузках', vat), kpi('Поддонов уехало', pal, 'i'), ...(cost ? [kpi('Маржа', rev - cogs, 'm', { sub: rev ? fmt((rev - cogs) / rev * 100, 1) + ' %' : '' })] : []), kpi('Отгрузок', docs.size, 'i')] },
@@ -54,23 +55,34 @@ export const REPORTS = {
   },
   debts: {
     title: 'Долги клиентов', about: 'Кто сколько должен и как давно. Отдельно — авансы: за них мы ещё должны товар.',
-    params: [P.manager, { name: 'only', label: 'Показать', t: 'e', opts: [['all', 'Всех'], ['debt', 'Только должников'], ['over', 'Только просроченных'], ['adv', 'Только авансы']], def: 'all' }],
+    params: [P.manager, P.group([['partner', 'По клиентам'], ['head', 'По группам компаний'], ['contract', 'По договорам']], 'partner'), { name: 'only', label: 'Показать', t: 'e', opts: [['all', 'Всех'], ['debt', 'Только должников'], ['over', 'Только просроченных'], ['adv', 'Только авансы']], def: 'all' }],
     run(e, p, user) {
       const t = today(), rows = [], B = [0, 7, 30, 60, 1e9], bucket = [0, 0, 0, 0, 0]; let debt = 0, over = 0, adv = 0, lots = [];
       for (const pt of e.list('partner')) {
         if (p.manager && pt.manager !== p.manager) continue;
         const s = e.settle(pt.id); if (!s.debt && !s.adv) continue;
         if (p.only === 'debt' && !s.debt) continue; if (p.only === 'over' && !s.over) continue; if (p.only === 'adv' && !s.adv) continue;
-        const r = { name: pt.name, manager: name(e, 'user', pt.manager), terms: e.terms(pt.id).terms === 'defer' ? `отсрочка ${e.terms(pt.id).days} дн.` : 'предоплата', debt: s.debt, over: s.over, oldest: s.oldest, adv: s.adv, net: s.net, b0: 0, b1: 0, b2: 0, b3: 0, b4: 0, _open: openLink('partner', pt.id), _tone: s.over ? 'bad' : s.adv ? 'info' : null };
-        for (const l of s.lots) { const d = l.due < t ? diffDays(l.due, t) : 0, i = d <= 0 ? 0 : d <= 7 ? 1 : d <= 30 ? 2 : d <= 60 ? 3 : 4; r['b' + i] = r2(r['b' + i] + l.left); bucket[i] += l.left; lots.push({ ...l, partner: pt.name, pid: pt.id, days: d }); }
-        debt += s.debt; over += s.over; adv += s.adv; rows.push(r);
+        const add = (r, l) => { const d = l.due < t ? diffDays(l.due, t) : 0, i = d <= 0 ? 0 : d <= 7 ? 1 : d <= 30 ? 2 : d <= 60 ? 3 : 4; r['b' + i] = r2(r['b' + i] + l.left); if (d > 0) r._tone = 'bad'; return { d, i }; };
+        const r = { pid: pt.id, name: pt.name, manager: name(e, 'user', pt.manager), terms: e.terms(pt.id).terms === 'defer' ? `отсрочка ${e.terms(pt.id).days} дн.` : 'предоплата', debt: s.debt, over: s.over, oldest: s.oldest, adv: s.adv, net: s.net, b0: 0, b1: 0, b2: 0, b3: 0, b4: 0, _open: openLink('partner', pt.id), _tone: s.over ? 'bad' : s.adv ? 'info' : null };
+        for (const l of s.lots) { const { d, i } = add(r, l); bucket[i] += l.left; lots.push({ ...l, partner: pt.name, pid: pt.id, days: d }); }
+        debt += s.debt; over += s.over; adv += s.adv;
+        if (p.group !== 'contract') { rows.push(r); continue; }
+        // по договорам: у каждого свой долг, свой срок и свой аванс
+        for (const c of s.groups) if (c.debt || c.adv) {
+          const k = e.get('contract', c.contract), T0 = k || pt, x = { ...r, name: pt.name, contract: k ? docTitle('contract', k) : 'Без договора', terms: T0.terms === 'defer' ? `отсрочка ${T0.days || 0} дн.` : 'предоплата', debt: c.debt, over: 0, oldest: null, adv: c.adv, net: r2(c.debt - c.adv), b0: 0, b1: 0, b2: 0, b3: 0, b4: 0, _tone: c.adv ? 'info' : null, _open: k ? openLink('contract', k.id) : r._open };
+          for (const l of s.lots.filter(l => (l.contract || null) === c.contract)) { const { d } = add(x, l); if (d > 0) { x.over = r2(x.over + l.left); if (!x.oldest || l.due < x.oldest) x.oldest = l.due; } } rows.push(x);
+        }
+      }
+      if (p.group === 'head') {
+        const m = new Map(); for (const r of rows.splice(0)) { const h = headOf(e, r.pid), g = m.get(h); if (!g) { m.set(h, { ...r, name: name(e, 'partner', h), n: 1, _open: openLink('partner', h) }); continue; } for (const k of ['debt', 'over', 'adv', 'net', 'b0', 'b1', 'b2', 'b3', 'b4']) g[k] = r2(g[k] + r[k]); g.n++; if (r.oldest && (!g.oldest || r.oldest < g.oldest)) g.oldest = r.oldest; if (r.terms !== g.terms) g.terms = 'разные'; if (r._tone === 'bad') g._tone = 'bad'; }
+        for (const g of m.values()) { if (g.n > 1) g.name += ` — группа, компаний: ${g.n}`; rows.push(g); }
       }
       rows.sort((a, b) => b.over - a.over || b.debt - a.debt || b.adv - a.adv);
       lots.sort((a, b) => b.days - a.days || b.left - a.left);
       return { params: this.params, blocks: [
         { type: 'kpi', items: [kpi('Должны нам', debt), kpi('Из них просрочено', over, 'm', { tone: over ? 'bad' : 'ok' }), kpi('Авансы: мы должны товар', adv, 'm', { tone: 'info' }), kpi('Должников', rows.filter(x => x.debt).length, 'i')] },
         chart('Долг по срокам, дней просрочки', ['В срок', '1–7', '8–30', '31–60', '60+'], [{ name: 'Долг', data: bucket.map(r2) }], { fmt: 'm', kind: 'bars', tone: ['ok', 'warn', 'warn', 'bad', 'bad'] }),
-        table('По клиентам', [C.s('name', 'Клиент'), C.s('manager', 'Менеджер'), C.s('terms', 'Условия'), C.m('debt', 'Долг'), C.m('b0', 'В срок'), C.m('b1', '1–7'), C.m('b2', '8–30'), C.m('b3', '31–60'), C.m('b4', '>60'), C.d('oldest', 'Просрочен с'), C.m('adv', 'Аванс')], rows, { sums: sumRow(rows, ['debt', 'b0', 'b1', 'b2', 'b3', 'b4', 'adv']) }),
+        table({ contract: 'По договорам', head: 'По группам компаний' }[p.group] || 'По клиентам', [C.s('name', p.group === 'head' ? 'Клиент или группа' : 'Клиент'), ...(p.group === 'contract' ? [C.s('contract', 'Договор')] : []), C.s('manager', 'Менеджер'), C.s('terms', 'Условия'), C.m('debt', 'Долг'), C.m('b0', 'В срок'), C.m('b1', '1–7'), C.m('b2', '8–30'), C.m('b3', '31–60'), C.m('b4', '>60'), C.d('oldest', 'Просрочен с'), C.m('adv', 'Аванс')], rows, { sums: sumRow(rows, ['debt', 'b0', 'b1', 'b2', 'b3', 'b4', 'adv']) }),
         table('Неоплаченные отгрузки', [C.s('partner', 'Клиент'), C.s('doc', 'Документ'), C.d('date', 'Дата'), C.d('due', 'Срок оплаты'), C.i('days', 'Просрочка, дней'), C.m('v', 'Сумма'), C.m('left', 'Не оплачено')], lots.slice(0, 300).map(l => ({ ...l, doc: docTitle(l.kind, e.get(l.kind, l.id)), _open: openLink(l.kind, l.id), _tone: l.days > 0 ? 'bad' : null })), { sums: sumRow(lots, ['left']) }),
       ] };
     },
@@ -102,23 +114,25 @@ export const REPORTS = {
   },
   top10: {
     title: 'Неделя директора', about: 'Одна страница: продажи, деньги, выпуск, склад и десять главных клиентов за неделю.',
-    params: [P.period('week')],
+    params: [P.period('week'), P.group([['head', 'По группам компаний'], ['partner', 'По клиентам']], 'head')],
     run(e, p, user) {
+      const one = new Map(), key = id => { if (p.group === 'partner') return id; let h = one.get(id); if (!h) one.set(id, h = headOf(e, id)); return h; };
       const pr = period(p, 'week'), prev = { from: addDays(pr.from, -(diffDays(pr.from, pr.to) + 1)), to: addDays(pr.from, -1) };
-      const calc = pr => { let vol = 0, rev = 0, cogs = 0, cash = 0, out = 0, bad = 0, raw = 0; const cl = new Map(); for (const x of e.ledger.entries) { if (!inP(x, pr)) continue; const k = x.cr === '6010' ? 1 : x.dr === '6020' ? -1 : 0; if (k) { rev += k * x.v; vol += k * x.q; const c = cl.get(x.a.partner) || { vol: 0, rev: 0, paid: 0 }; c.vol += k * x.q; c.rev += k * x.v; cl.set(x.a.partner, c); } if (x.dr === '7010') cogs += x.v; if (x.cr === '7010') cogs -= x.v; if ((x.dr === '1030' || x.dr === '1010') && x.cr === '1210') { cash += x.v; const c = cl.get(x.b.partner) || { vol: 0, rev: 0, paid: 0 }; c.paid += x.v; cl.set(x.b.partner, c); } if (x.kind === 'batch' && x.dr === '8110') raw += x.v; } for (const o of e.list('output', o => o.posted && inP(o, pr))) { out += o.vol + o.vol2; bad += o.bad; } return { vol, rev, cogs, cash, out, bad, raw, cl }; };
+      const calc = pr => { let vol = 0, rev = 0, full = 0, cogs = 0, cash = 0, out = 0, bad = 0, raw = 0; const cl = new Map(), of = id => { const h = key(id); let c = cl.get(h); if (!c) cl.set(h, c = { vol: 0, rev: 0, full: 0, paid: 0 }); return c; }; for (const x of e.ledger.entries) { if (!inP(x, pr)) continue; const k = x.cr === '6010' ? 1 : x.dr === '6020' ? -1 : 0; if (k) { rev += k * x.v; vol += k * x.q; const c = of(x.a.partner); c.vol += k * x.q; c.rev += k * x.v; } if (x.kind === 'shipment' && x.dr === '1210' && x.cr !== '3390') { full += x.v; of(x.a.partner).full += x.v; } if (x.kind === 'return' && x.cr === '1210' && x.dr !== '3390') { full -= x.v; of(x.b.partner).full -= x.v; } if (x.dr === '7010') cogs += x.v; if (x.cr === '7010') cogs -= x.v; if ((x.dr === '1030' || x.dr === '1010') && x.cr === '1210') { cash += x.v; of(x.b.partner).paid += x.v; } if (x.kind === 'batch' && x.dr === '8110') raw += x.v; } for (const o of e.list('output', o => o.posted && inP(o, pr))) { out += o.vol + o.vol2; bad += o.bad; } return { vol, rev, full, cogs, cash, out, bad, raw, cl }; };
       const a = calc(pr), b = calc(prev), d = (x, y) => y ? r2((x - y) / y * 100) : null;
-      const top = [...a.cl].map(([id, c]) => ({ name: name(e, 'partner', id), ...c, debt: e.settle(id).debt, over: e.settle(id).over, adv: e.settle(id).adv, _open: openLink('partner', id), _tone: e.settle(id).over ? 'bad' : null })).sort((x, y) => y.rev - x.rev).slice(0, 10);
+      const owe = id => { const s = { debt: 0, over: 0, adv: 0 }; for (const x of p.group === 'partner' ? [id] : groupOf(e, id)) { const z = e.settle(x); s.debt += z.debt; s.over += z.over; s.adv += z.adv; } return s; };
+      const top = [...a.cl].map(([id, c]) => { const s = owe(id); return { name: name(e, 'partner', id), vol: r3(c.vol), full: r2(c.full), rev: r2(c.rev), paid: r2(c.paid), debt: r2(s.debt), over: r2(s.over), adv: r2(s.adv), _open: openLink('partner', id), _tone: s.over ? 'bad' : null }; }).sort((x, y) => y.rev - x.rev).slice(0, 10);
       const st = e.stockNow(); let fg = 0, fgRes = 0; for (const it of e.list('item', i => i.type === 'product')) { const s = st.get(it.id); if (s) { fg += s.have; fgRes += s.res; } }
       const deals = e.list('deal', x => inP(x, pr)), won = deals.filter(x => x.stage === 'won').length;
       let debt = 0, over = 0, adv = 0; for (const pt of e.list('partner')) { const s = e.settle(pt.id); debt += s.debt; over += s.over; adv += s.adv; }
       const cashNow = sum([...e.ledger.balBy('1030', 'account').values(), ...e.ledger.balBy('1010', 'account').values()], x => x.v);
       const pay = sum(e.list('payout', x => !x.posted && ['req', 'ok'].includes(x.state)), x => x.sum);
-      const items = [kpi('Отгружено', a.vol, 'n', { unit: 'м³', delta: d(a.vol, b.vol) }), kpi('Выручка без НДС', a.rev, 'm', { delta: d(a.rev, b.rev) }), kpi('Получено денег', a.cash, 'm', { delta: d(a.cash, b.cash) }), kpi('Выпущено', a.out, 'n', { unit: 'м³', delta: d(a.out, b.out) }), kpi('Бой', a.out + a.bad ? a.bad / (a.out + a.bad) * 100 : 0, 'p', { tone: a.bad / ((a.out + a.bad) || 1) > 0.03 ? 'warn' : 'ok' }), kpi('Новых заявок', deals.length, 'i', { sub: `стали заказами: ${won}` })];
+      const items = [kpi('Отгружено', a.vol, 'n', { unit: 'м³', delta: d(a.vol, b.vol) }), kpi('Отгружено на сумму с НДС', a.full, 'm', { delta: d(a.full, b.full), sub: 'без НДС ' + short(a.rev) }), kpi('Получено денег', a.cash, 'm', { delta: d(a.cash, b.cash) }), kpi('Выпущено', a.out, 'n', { unit: 'м³', delta: d(a.out, b.out) }), kpi('Бой', a.out + a.bad ? a.bad / (a.out + a.bad) * 100 : 0, 'p', { tone: a.bad / ((a.out + a.bad) || 1) > 0.03 ? 'warn' : 'ok' }), kpi('Новых заявок', deals.length, 'i', { sub: `стали заказами: ${won}` })];
       if (sees(user, 'cost')) items.splice(2, 0, kpi('Маржа', a.rev - a.cogs, 'm', { sub: a.rev ? fmt((a.rev - a.cogs) / a.rev * 100, 1) + ' %' : '' }));
       return { params: this.params, blocks: [
         { type: 'kpi', items },
         { type: 'kpi', title: 'Сегодня', items: [kpi('Деньги на счетах', cashNow), kpi('Долги клиентов', debt, 'm', { sub: over ? 'просрочено ' + short(over) : 'без просрочки', tone: over ? 'bad' : 'ok' }), kpi('Авансы клиентов', adv, 'm', { tone: 'info', sub: 'мы должны товар' }), kpi('Блоков на складе', fg, 'n', { unit: 'м³', sub: `в резерве ${qty(fgRes)}` }), kpi('Платежей ждут оплаты', pay)] },
-        table('Десять главных клиентов недели', [C.s('name', 'Клиент'), C.n('vol', 'Отгружено, м³'), C.m('rev', 'Выручка'), C.m('paid', 'Оплатил'), C.m('debt', 'Долг сейчас'), C.m('over', 'Просрочено'), C.m('adv', 'Аванс')], top, { sums: sumRow(top, ['vol', 'rev', 'paid', 'debt', 'over', 'adv']) }),
+        table('Десять главных клиентов недели', [C.s('name', 'Клиент'), C.n('vol', 'Отгружено, м³'), C.m('full', 'На сумму с НДС'), C.m('rev', 'Выручка без НДС'), C.m('paid', 'Оплатил'), C.m('debt', 'Долг сейчас'), C.m('over', 'Просрочено'), C.m('adv', 'Аванс')], top, { sums: sumRow(top, ['vol', 'full', 'rev', 'paid', 'debt', 'over', 'adv']), note: 'Сравнивайте «Оплатил» с суммой с НДС: деньги приходят вместе с налогом, а выручка считается без него.' }),
       ] };
     },
   },

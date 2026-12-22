@@ -13,7 +13,7 @@ export function actsFor(kind, o, user) {
       break;
     case 'order':
       if (o.state === 'draft' && w) add('start', 'Запустить в работу', { main: 1 });
-      if (o.state === 'approve' && boss) { add('approve', 'Согласовать', { main: 1 }); add('reject', 'Вернуть менеджеру'); }
+      if (o.state === 'approve' && boss) { add('approve', 'Согласовать', { main: 1 }); add('reject', 'Вернуть менеджеру', { ask: 'why' }); }
       if (o.state === 'work') {
         if (can(user, 'shipment', 'w')) add('ship', 'Отгрузить', { main: 1 });
         if (boss) o.allow ? add('disallow', 'Запретить отгрузку в долг') : add('allow', 'Разрешить отгрузку в долг');
@@ -30,9 +30,9 @@ export function actsFor(kind, o, user) {
       if (o.state === 'cancel' && w) add('plan', 'Вернуть в план');
       break;
     case 'payout':
-      if (o.state === 'req' && boss) { add('approve', 'Согласовать', { main: 1 }); add('reject', 'Отклонить'); }
+      if (o.state === 'req' && boss) { add('approve', 'Согласовать', { main: 1 }); add('reject', 'Отклонить', { ask: 'why' }); }
       if (o.state === 'no' && w) add('again', 'Подать снова');
-      if (o.state === 'ok' && boss) add('reject', 'Отклонить');
+      if (o.state === 'ok' && boss) add('reject', 'Отклонить', { ask: 'why' });
       break;
     case 'repair': if (o.state === 'plan' && w) add('work', 'Начать'); break;
     case 'task': if (w || o.who === user?.id) add(o.done ? 'undo' : 'done', o.done ? 'Вернуть в работу' : 'Сделано', { main: !o.done }); break;

@@ -9,6 +9,7 @@ import { KINDS } from '../core/schema.js';
 import { can } from '../core/rights.js';
 import { norm, fmt, count, fdt, fdate, parseDate, plural } from '../core/util.js';
 import { APP } from './brand.js';
+import { dupesView } from './dupes.js';
 
 const page = (tab, title, sub, tools, ...body) => put(tab.el, h('div.page', h('div.bar', h('div', h('h1', title), sub && h('p.hint', sub)), h('div.grow'), tools), body));
 
@@ -85,7 +86,7 @@ function helpView(tab) {
   page(tab, 'Как пользоваться', 'Коротко о главном. Подробности — в файле «Инструкция» рядом с программой.', null, h('div.help', HELP.filter(x => !x[2] || can(S.user, x[2])).map(([t, l], i) => h('details', { open: i === 0 }, h('summary', icon('down'), h('h3', t)), h('ol', l.map(x => h('li', x))))), h('p.hint', `${APP}, версия ${S.info.version || ''}`)));
 }
 
-const VIEWS = { import: importView, fields: fieldsView, log: logView, backup: backupView, help: helpView };
+const VIEWS = { import: importView, dupes: dupesView, fields: fieldsView, log: logView, backup: backupView, help: helpView };
 export const adminView = tab => VIEWS[tab.name] ? VIEWS[tab.name](tab) : put(tab.el, empty('Такой страницы нет'));
 
 /** Закончили знакомство с примером: убрать вымышленные данные и начать свой завод. */

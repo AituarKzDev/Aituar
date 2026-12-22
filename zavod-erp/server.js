@@ -7,7 +7,7 @@
 //   --cert ФАЙЛ --key ФАЙЛ включить https
 //   --reset-password ЛОГИН задать новый пароль, если забыли
 //   --restore ФАЙЛ         восстановить базу из резервной копии
-import { existsSync, readFileSync, copyFileSync, renameSync, rmSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, copyFileSync, renameSync, rmSync, mkdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
@@ -36,7 +36,9 @@ if (opt('restore')) {
   const { DatabaseSync } = await import('node:sqlite'); const t = new DatabaseSync(from, { readOnly: true }); t.prepare('SELECT count(*) n FROM obj').get(); t.close();
   if (existsSync(db)) { const old = db + '.do-vosstanovleniya'; rmSync(old, { force: true }); renameSync(db, old); console.log('Прежняя база сохранена: ' + old); }
   for (const x of ['-wal', '-shm']) rmSync(db + x, { force: true });
-  copyFileSync(from, db); console.log('База восстановлена из ' + from + '. Теперь запустите программу как обычно.'); process.exit(0);
+  copyFileSync(from, db); let n = 0; const src = join(dirname(from), 'files'), dst = join(dataDir, 'files');
+  if (existsSync(src) && resolve(src) !== resolve(dst)) { mkdirSync(dst, { recursive: true }); for (const x of readdirSync(src)) if (!x.endsWith('.tmp') && !existsSync(join(dst, x))) { copyFileSync(join(src, x), join(dst, x)); n++; } }
+  console.log('База восстановлена из ' + from + (n ? `, файлов к документам: ${n}` : '') + '. Теперь запустите программу как обычно.'); process.exit(0);
 }
 
 const { Store } = await import('./server/store.js'), { createApp, VERSION } = await import('./server/http.js');

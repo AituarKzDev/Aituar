@@ -1,6 +1,6 @@
 // База данных: один файл SQLite в папке data. Каждая запись сохраняется сразу, целиком или никак.
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, readdirSync, statSync, unlinkSync, copyFileSync, existsSync, renameSync } from 'node:fs';
+import { mkdirSync, readdirSync, statSync, unlinkSync, copyFileSync, existsSync, renameSync, rmSync, promises as fsp } from 'node:fs';
 import { join, basename } from 'node:path';
 import { today, nowISO } from '../app/core/util.js';
 
@@ -13,7 +13,8 @@ function trim(dir) {
 export class Store {
   constructor(dir) {
     mkdirSync(join(dir, 'backups'), { recursive: true });
-    this.dir = dir; this.file = join(dir, 'zavod.db');
+    this.dir = dir; this.file = join(dir, 'zavod.db'); this.files = join(dir, 'files'); mkdirSync(this.files, { recursive: true });
+    for (const x of readdirSync(this.files)) if (x.endsWith('.tmp')) rmSync(join(this.files, x), { force: true });
     try {
       this.db = new DatabaseSync(this.file);
       // EXCLUSIVE: вторая копия программы не сможет открыть ту же базу и испортить данные
@@ -58,7 +59,7 @@ export class Store {
   log(user, action, title) { this.q.aud.run(nowISO(), user ?? null, action, null, null, title, '[]'); }
   meta(k, v) { if (v === undefined) return this.q.getM.get(k)?.v ?? null; this.q.setM.run(k, String(v)); return v; }
   /** Стереть все данные завода (кроме паролей оставляемых пользователей). */
-  wipe() { this.tx(() => this.db.exec('DELETE FROM obj; DELETE FROM audit; DELETE FROM auth; DELETE FROM session;')); }
+  wipe() { this.tx(() => this.db.exec('DELETE FROM obj; DELETE FROM audit; DELETE FROM auth; DELETE FROM session;')); for (const x of readdirSync(this.files)) rmSync(join(this.files, x), { force: true }); }
 
   // ————— резервные копии —————
   backup(tag = '') {
@@ -74,8 +75,18 @@ export class Store {
   }
   /** Вторая копия — на флешку или другой диск. Не вышло (флешку вынули) — запоминаем, чтобы предупредить. */
   second(b, dir) {
-    try { if (!existsSync(dir)) mkdirSync(dir); copyFileSync(b.file, join(dir, b.name)); trim(dir); this.meta('copyAt', nowISO()); this.meta('copyErr', ''); return null; }
+    try { if (!existsSync(dir)) mkdirSync(dir); copyFileSync(b.file, join(dir, b.name)); trim(dir); this.meta('copyAt', nowISO()); this.meta('copyErr', ''); this.syncing = this.copyFiles(dir); return null; }
     catch (e) { const why = { ENOENT: 'папка не найдена', ENOTDIR: 'папка не найдена', EEXIST: 'папка не найдена', EACCES: 'нет прав на запись', EPERM: 'нет прав на запись', EROFS: 'диск только для чтения', ENOSPC: 'на диске нет места' }[e.code] || e.message; this.meta('copyErr', why); return why; }
+  }
+  /** Файлы, прикреплённые к документам, докладываем в ту же папку: только новые, в фоне, чтобы программа не замирала. */
+  async copyFiles(dir) {
+    if (this.copying) return; this.copying = true; const to = join(dir, 'files');
+    try {
+      const mine = (await fsp.readdir(this.files)).filter(x => !x.endsWith('.tmp')); if (!mine.length) return;
+      await fsp.mkdir(to, { recursive: true }); const have = new Set(await fsp.readdir(to));
+      for (const x of mine) if (!have.has(x)) { const tmp = join(to, x + '.tmp'); await fsp.copyFile(join(this.files, x), tmp); await fsp.rename(tmp, join(to, x)); }
+    } catch (e) { try { this.meta('copyErr', 'файлы к документам скопированы не все: ' + ({ ENOSPC: 'на диске нет места', EACCES: 'нет прав на запись', EPERM: 'нет прав на запись' }[e.code] || e.message)); } catch { /* база уже закрыта */ } }
+    finally { this.copying = false; }
   }
   /** Ежедневная копия: храним 30 последних дней и по одной за каждый месяц. */
   daily(copyTo) {

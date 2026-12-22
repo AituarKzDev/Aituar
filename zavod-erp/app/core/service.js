@@ -8,6 +8,9 @@ import { actsFor } from './acts.js';
 import { REPORTS } from './reports.js';
 import { Work } from './work.js';
 import { importRows, IMPORTS } from './import.js';
+import { TALK_API, EVENTS, tell, bosses, talkCount } from './talk.js';
+import { merge, MERGE, dupeCards } from './merge.js';
+import { dupGroups } from './check.js';
 
 const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 const need = (user, kind, op = 'r') => { if (!has(KINDS, kind)) fail('Неизвестный вид данных'); if (!can(user, kind, op)) fail(op === 'r' ? 'Нет доступа к этому разделу' : 'Недостаточно прав. Обратитесь к администратору.', { code: 'rights' }); };
@@ -44,7 +47,7 @@ export class Service {
     return n;
   }
   pack(kind, o, user, extra) {
-    return { obj: this.mask(kind, o, user), names: this.names(kind, [o]), panel: o.rev ? this.panel(kind, o, user) : null, acts: actsFor(kind, o, user), can: { w: can(user, kind, 'w'), p: can(user, kind, 'p'), d: can(user, kind, 'd') }, refill: Object.keys(REFILL[kind] || {}), ...extra };
+    return { obj: this.mask(kind, o, user), names: this.names(kind, [o]), panel: o.rev ? this.panel(kind, o, user) : null, talk: o.rev ? talkCount(this.eng, kind, o.id, user) : null, acts: actsFor(kind, o, user), can: { w: can(user, kind, 'w'), p: can(user, kind, 'p'), d: can(user, kind, 'd') }, refill: Object.keys(REFILL[kind] || {}), ...extra };
   }
   vcol(kind, name, o) { return VCOL[kind]?.[name]?.(o, this.eng); }
   text(kind, o) {
@@ -270,13 +273,16 @@ const ACT = {
       const why = [], p = eng.get('partner', o.partner), max = eng.org?.disc ?? 0;
       if (p?.stop) why.push('клиенту запрещена отгрузка');
       for (const l of o.lines) { const list = listPrice(eng, l.item, o.vol, o.date, p?.disc); if (list && l.price < list * (1 - max / 100) - 0.5) { why.push(`${eng.name('item', l.item)}: цена ниже прайса на ${fmt((1 - l.price / list) * 100, 1)} %`); } }
-      if (why.length && !isBoss(user)) return eng.patch('order', o.id, { state: 'approve', note: [o.note, 'На согласование: ' + why.join('; ')].filter(Boolean).join('\n') }, { user, action: 'state' });
+      if (why.length && !isBoss(user)) {
+        tell(eng, 'order', o, `Согласуйте заказ ${o.no}, ${eng.name('partner', o.partner)}: ${why.join('; ')}`, { user, to: bosses(eng), auto: true });
+        return eng.patch('order', o.id, { state: 'approve', note: [o.note, 'На согласование: ' + why.join('; ')].filter(Boolean).join('\n') }, { user, action: 'state' });
+      }
       const r = eng.patch('order', o.id, { state: 'work' }, { user, action: 'state' });
       const d = eng.get('deal', o.deal); if (d && !['won'].includes(d.stage)) eng.patch('deal', d.id, { stage: 'won', next: null, log: logAdd(d, user, 'stage', 'Стала заказом ' + o.no) }, { user });
       return r;
     },
-    approve(o, a, eng, user) { return ACT.order.start(o, a, eng, user); },
-    reject(o, a, eng, user) { return eng.patch('order', o.id, { state: 'draft' }, { user, action: 'state' }); },
+    approve(o, a, eng, user) { tell(eng, 'order', o, `Заказ ${o.no} согласован`, { user, to: [o.manager, o._by], auto: true }); return ACT.order.start(o, a, eng, user); },
+    reject(o, a, eng, user) { tell(eng, 'order', o, `Заказ ${o.no} вернули${a.text ? ': ' + String(a.text).slice(0, 500) : ' — поправьте и отправьте снова'}`, { user, to: [o.manager, o._by], auto: true }); return eng.patch('order', o.id, { state: 'draft' }, { user, action: 'state' }); },
     allow(o, a, eng, user) { return eng.patch('order', o.id, { allow: true, allowBy: `${user.name}, ${fdate(today())}` }, { user, action: 'state' }); },
     disallow(o, a, eng, user) { return eng.patch('order', o.id, { allow: false, allowBy: null }, { user, action: 'state' }); },
     close(o, a, eng, user) { return eng.patch('order', o.id, { state: 'done' }, { user, action: 'state' }); },
@@ -291,8 +297,8 @@ const ACT = {
     deliv: (o, a, eng, user) => eng.patch('shipment', o.id, { state: 'deliv', taker: a.taker || o.taker }, { user, action: 'state' }),
   },
   payout: {
-    approve: (o, a, eng, user) => eng.patch('payout', o.id, { state: 'ok' }, { user, action: 'state' }),
-    reject: (o, a, eng, user) => { if (o.posted) fail('Платёж уже проведён'); return eng.patch('payout', o.id, { state: 'no' }, { user, action: 'state' }); },
+    approve: (o, a, eng, user) => { tell(eng, 'payout', o, `Платёж ${o.no} на ${money(o.sum)} согласован`, { user, to: [o._by, ...eng.list('user', u => u.role === 'accountant').map(u => u.id)], auto: true }); return eng.patch('payout', o.id, { state: 'ok' }, { user, action: 'state' }); },
+    reject: (o, a, eng, user) => { if (o.posted) fail('Платёж уже проведён'); tell(eng, 'payout', o, `Платёж ${o.no} отклонён${a.text ? ': ' + String(a.text).slice(0, 500) : ''}`, { user, to: [o._by], auto: true }); return eng.patch('payout', o.id, { state: 'no' }, { user, action: 'state' }); },
     again: (o, a, eng, user) => eng.patch('payout', o.id, { state: 'req' }, { user, action: 'state' }),
   },
   repair: { work: (o, a, eng, user) => { eng.patch('equipment', o.eq, { state: 'repair' }, { user }); return eng.patch('repair', o.id, { state: 'work' }, { user, action: 'state' }); } },
@@ -438,7 +444,7 @@ const API = {
     if ((post === true || wasPosted) && KINDS[kind].posts) need(user, kind, 'p');
     if (kind === 'org' && !isBoss(user)) fail('Настройки меняет директор или администратор');
     const extraWarn = [];
-    const o = this.eng.save(kind, obj, { user, post, rev, force });
+    const o = this.eng.save(kind, obj, { user, post, rev, force }); EVENTS[kind]?.(this.eng, o, prev, user);
     if (kind === 'partner' && o.bin && !this.host.binOk?.(o.bin)) extraWarn.push('Контрольный разряд БИН не сходится — проверьте цифры');
     return this.pack(kind, o, user, { warn: extraWarn });
   },
@@ -481,6 +487,16 @@ const API = {
     return { rows: out };
   },
   home(p, user) { return this.work.home(user); },
+  /** Обсуждение, файлы, уведомления. */
+  ...Object.fromEntries(Object.entries(TALK_API).map(([k, f]) => [k, function (p, user) { return f.call(this, p, user, need); }])),
+  /** Похожие контрагенты и их объединение. */
+  dupes(p, user) { need(user, 'partner', 'd'); return { groups: dupeCards(this.eng, dupGroups(this.eng)) }; },
+  merge({ kind = 'partner', from, to, force }, user) {
+    if (!has(KINDS, kind) || !MERGE.includes(kind)) fail('Этот справочник объединять нельзя'); need(user, kind, 'd'); if (!isBoss(user) && user.role !== 'accountant') fail('Объединяет карточки руководитель или бухгалтер', { code: 'rights' });
+    const ids = [].concat(from || []).filter(x => x !== to); if (!ids.length) fail('Выберите, что присоединить'); let docs = 0, name = '';
+    for (const id of ids) { const r = merge(this.eng, kind, id, to, { user, force }); docs += r.docs; name = r.name; } return { docs, name };
+  },
+  notdupes({ ids }, user) { need(user, 'partner', 'w'); for (const id of [].concat(ids || []).slice(0, 50)) if (!this.eng._need('partner', id).uniq) this.eng.patch('partner', id, { uniq: true }, { user }); return { ok: true }; },
   work({ name, ...p }, user) {
     const map = { funnel: 'deal', plan: 'plan', ship: 'shipment', supply: 'purchase', autoplan: 'plan', applyplan: 'plan', bankparse: 'payin', bankimport: 'payin', orderneeds: 'purchase', sale: 'order', close: 'opening', lockmonth: 'opening' };
     if (!has(map, name)) fail('Нет такого рабочего места'); const W = map[name]; need(user, W, ['applyplan', 'orderneeds', 'sale'].includes(name) ? 'w' : ['bankimport', 'close', 'lockmonth'].includes(name) ? 'p' : 'r');

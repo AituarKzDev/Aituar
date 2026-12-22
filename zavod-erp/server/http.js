@@ -1,7 +1,7 @@
 // Сеть: отдаёт экраны программы и принимает команды. Только встроенные средства Node.js, без чужих библиотек.
 import { createServer } from 'node:http';
 import { createServer as createSecure } from 'node:https';
-import { readFileSync, readdirSync, statSync, createReadStream, appendFileSync, realpathSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, createReadStream, createWriteStream, appendFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { join, extname, relative, sep, isAbsolute, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { createHash, randomInt } from 'node:crypto';
@@ -10,7 +10,8 @@ import { Service } from '../app/core/service.js';
 import { can, isBoss } from '../app/core/rights.js';
 import { seedBase } from '../app/core/seed.js';
 import { seedDemo, DEMO_USERS } from '../app/core/demo.js';
-import { binOk, fail, nowISO, norm } from '../app/core/util.js';
+import { FILE_MAX, parent } from '../app/core/talk.js';
+import { binOk, fail, nowISO, norm, uid } from '../app/core/util.js';
 import { Auth, goodPass } from './auth.js';
 
 export const VERSION = '1.0.0';
@@ -40,7 +41,7 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
 
   // ————— мгновенные обновления на всех экранах —————
   let ev = 0;
-  eng.onChange = c => { ev++; for (const x of live) { const u = eng.get('user', x.user); if (!u || u.off || u._del) { x.res.end(); live.delete(x); continue; } if (c.kind === '*' || can(u, c.kind)) x.res.write(`data: ${JSON.stringify({ ...c, n: ev })}\n\n`); } };
+  eng.onChange = c => { ev++; for (const x of live) { const u = eng.get('user', x.user); if (!u || u.off || u._del) { x.res.end(); live.delete(x); continue; } if (c.kind === '*' || can(u, c.of ? c.of.split(':')[0] : c.kind)) x.res.write(`data: ${JSON.stringify({ ...c, n: ev })}\n\n`); } };
   const beat = setInterval(() => { for (const x of live) x.res.write(': ok\n\n'); }, 25000); beat.unref();
 
   const ipOf = req => (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -101,12 +102,35 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
       admin(u); if (norm(p.confirm) !== 'начать чисто') fail('Напишите слова «начать чисто»', { code: 'fields', fields: { confirm: 'начать чисто' } });
       const hash = store.q.getAuth.get(u.id)?.hash; store.backup('pered-ochistkoj-' + nowISO().slice(11, 19).replace(/:/g, ''));
       const keep = { name: u.name, login: u.login, role: 'admin', phone: u.phone };
-      store.wipe(); const fresh = new Engine(store), cb = eng.onChange; Object.assign(eng, { data: fresh.data, back: fresh.back, pm: fresh.pm, seq: fresh.seq, cache: fresh.cache, version: eng.version + 1 }); eng.ledger.reset(); eng.onChange = null;
+      store.wipe(); const fresh = new Engine(store), cb = eng.onChange; Object.assign(eng, { data: fresh.data, back: fresh.back, talk: fresh.talk, pm: fresh.pm, seq: fresh.seq, cache: fresh.cache, version: eng.version + 1 }); eng.ledger.reset(); eng.onChange = null;
       seedBase(eng, { name: String(p.name || '').trim().slice(0, 150) || 'Мой завод' });
       const a = eng.save('user', keep, { user: null }); store.q.setAuth.run(a.id, hash, 0, nowISO()); eng.onChange = cb; cb({ kind: '*', action: 'bulk', by: null }); setCookie(res, auth.open(a.id, ipOf(req), req.headers['user-agent'])); return { ok: true };
     },
   };
   const OPEN = new Set(['state', 'setup', 'login', 'logout']);
+  /** Чужой сайт не сможет отправить команду от имени вошедшего человека. */
+  const own = req => { const from = req.headers.origin; return req.headers['x-zavod'] === '1' && (!from || new URL(from).host === req.headers.host); };
+
+  // ————— файлы к документам: содержимое лежит в папке data/files, сведения — в базе —————
+  function upload(req, user, q) {
+    const fid = uid(), to = join(store.files, fid), tmp = to + '.tmp'; let n = 0, big = false;
+    return new Promise((ok, no) => {
+      const w = createWriteStream(tmp), bad = e => { w.destroy(); rmSync(tmp, { force: true }); no(e); };
+      req.on('data', c => { n += c.length; if (n > FILE_MAX) big = true; else if (!w.write(c)) { req.pause(); w.once('drain', () => req.resume()); } });
+      req.on('error', bad); req.on('aborted', () => bad(Object.assign(new Error('Загрузка прервалась'), { user: true }))); w.on('error', bad);
+      req.on('end', () => w.end(() => { try { if (big) fail(`Файл больше ${FILE_MAX / 1e6} МБ`); const r = svc.call('attach', { kind: q.get('kind'), id: q.get('id'), name: q.get('name'), mime: String(req.headers['content-type'] || '').split(';')[0], size: n, fid }, user); renameSync(tmp, to); ok(r); } catch (e) { bad(e); } }));
+    });
+  }
+  const SHOW = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf']);
+  function sendFile(res, user, fid) {
+    const no = (code, text) => { res.writeHead(code, { 'Content-Type': TYPES['.txt'] }); res.end(text); };
+    if (!user) return no(401, 'Войдите в программу'); const f = eng.get('file', fid), p = f && parent(f); if (!f || f._del) return no(404, 'Файл не найден'); if (!can(user, p.kind)) return no(403, 'Нет доступа');
+    let size; try { size = statSync(join(store.files, f.id)).size; } catch { return no(404, 'Содержимое файла не найдено на диске'); }
+    // на экран выводим только картинки и PDF, остальное — сохранить: чужая страница не должна открыться внутри программы
+    const see = SHOW.has(f.mime); if (f.mime !== 'application/pdf') res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"); else res.removeHeader('Content-Security-Policy');
+    res.writeHead(200, { 'Content-Type': see ? f.mime : 'application/octet-stream', 'Content-Length': size, 'Cache-Control': 'private, max-age=600', 'Content-Disposition': `${see ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}` });
+    createReadStream(join(store.files, f.id)).on('error', () => res.destroy()).pipe(res);
+  }
 
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x'), path = decodeURIComponent(url.pathname);
@@ -130,10 +154,11 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
       const f = store.path(name.slice(7)); if (!f) { res.writeHead(404); return res.end(); }
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="${name.slice(7)}"`, 'Content-Length': statSync(f).size }); return createReadStream(f).pipe(res);
     }
+    if (req.method === 'GET' && name.startsWith('file/')) return sendFile(res, user, name.slice(5));
     try {
+      if (name === 'upload' && req.method === 'POST') { if (!own(req)) { res.writeHead(403); return res.end(); } if (!user) return send(req, res, 401, { error: { message: 'Войдите в программу', code: 'auth' } }); return send(req, res, 200, { r: await upload(req, user, url.searchParams) }); }
       if (!Object.hasOwn(API, name) || req.method !== 'POST') { res.writeHead(404); return res.end(); }
-      // чужой сайт не сможет отправить команду от имени вошедшего человека
-      const from = req.headers.origin; if (req.headers['x-zavod'] !== '1' || !/^application\/json/.test(req.headers['content-type'] || '') || (from && new URL(from).host !== req.headers.host)) { res.writeHead(403); return res.end(); }
+      if (!own(req) || !/^application\/json/.test(req.headers['content-type'] || '')) { res.writeHead(403); return res.end(); }
       const p = await body(req);
       if (!OPEN.has(name) && !user) return send(req, res, 401, { error: { message: 'Войдите в программу', code: 'auth' } });
       send(req, res, 200, { r: await API[name](p, user, req, res) ?? null });

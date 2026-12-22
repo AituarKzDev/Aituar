@@ -71,7 +71,7 @@ export const KINDS = {
       role: e('Кто это', [['client', 'Клиент'], ['supplier', 'Поставщик'], ['both', 'Клиент и поставщик'], ['other', 'Другое']], { req: 1, def: 'client' }),
       form: e('Форма', [['too', 'ТОО'], ['ip', 'ИП'], ['fl', 'Физлицо'], ['ao', 'АО'], ['gu', 'Госучреждение']], { def: 'too' }),
       bin: s('БИН / ИИН', { max: 12 }), full: s('Полное название для документов', { span: 2 }),
-      head: r('Группа компаний (головная)', 'partner', { hint: 'Если у клиента несколько юрлиц — укажите главное, отчёты сложатся вместе' }),
+      head: r('Группа компаний (головная)', 'partner', { hint: 'Если у клиента несколько юрлиц — укажите главное: долги и продажи можно будет смотреть по группе' }), uniq: b('Проверено: не дубль', { ro: 1, hideEmpty: 1 }),
       phone: ph('Телефон'), email: s('E-mail'), address: s('Адрес', { span: 2 }),
       manager: r('Менеджер', 'user'), source: e('Откуда узнал о нас', SOURCES),
       terms: e('Условия оплаты', TERMS, { def: 'prepay' }), days: i('Отсрочка, дней', { show: o => o.terms === 'defer' }),
@@ -84,7 +84,7 @@ export const KINDS = {
       contacts: { label: 'Контактные лица', cols: { name: s('Имя', { req: 1 }), role: s('Должность'), phone: ph('Телефон'), email: s('E-mail') } },
       objects: { label: 'Объекты (адреса доставки)', cols: { name: s('Объект', { req: 1 }), address: s('Адрес'), km: n('Км от завода') } },
     },
-    form: [['name', 'role', 'form', 'bin', 'phone', 'manager'], { t: 'Условия работы', f: ['terms', 'days', 'limit', 'disc', 'stop', 'stopWhy', 'head', 'source'] }, { t: 'Реквизиты для документов', f: ['full', 'address', 'email', 'iik', 'bank', 'bik', 'kbe', 'boss', 'basis'], fold: 1 }, { t: 'Заметки', f: ['note'], fold: 1 }],
+    form: [['name', 'role', 'form', 'bin', 'phone', 'manager'], { t: 'Условия работы', f: ['terms', 'days', 'limit', 'disc', 'stop', 'stopWhy', 'head', 'uniq', 'source'] }, { t: 'Реквизиты для документов', f: ['full', 'address', 'email', 'iik', 'bank', 'bik', 'kbe', 'boss', 'basis'], fold: 1 }, { t: 'Заметки', f: ['note'], fold: 1 }],
     vcols: { debt: m('Долг'), over: m('Просрочено'), adv: m('Аванс (мы должны)') },
     list: ['name', 'bin', 'phone', 'manager', '@debt', '@over', '@adv'], filters: ['role', 'manager'], sums: ['@debt', '@over', '@adv'],
     base: ['deal', 'order', 'payin', 'receipt', 'contract', 'purchase', 'payout'],
@@ -424,6 +424,11 @@ export const KINDS = {
   },
 };
 
+/** Служебные виды: в списках их нет, доступ к ним — как к записи, к которой они прикреплены (of = 'вид:код'). */
+const j = label => ({ t: 'j', label });
+KINDS.note = { type: 'cat', sys: 1, one: 'Сообщение', many: 'Сообщения', icon: 'chat', title: () => 'Сообщение', fields: { of: s('К чему', { req: 1 }), text: tx('Текст', { req: 1 }), to: j('Кому'), at: j('Упомянуты'), seen: j('Прочитали'), auto: b('Сообщает программа') }, form: [], list: [] };
+KINDS.file = { type: 'cat', sys: 1, one: 'Файл', many: 'Файлы', icon: 'clip', fields: { of: s('К чему', { req: 1 }), name: s('Имя', { req: 1 }), size: i('Размер'), mime: s('Вид') }, form: [], list: [] };
+
 for (const [k, K] of Object.entries(KINDS)) {
   K.kind = k;
   K.tables ||= {};
@@ -433,7 +438,7 @@ for (const [k, K] of Object.entries(KINDS)) {
 }
 
 export const DOCS = Object.keys(KINDS).filter(k => KINDS[k].type === 'doc');
-export const CATS = Object.keys(KINDS).filter(k => KINDS[k].type === 'cat');
+export const CATS = Object.keys(KINDS).filter(k => KINDS[k].type === 'cat' && !KINDS[k].sys);
 /** Небольшие справочники, которые интерфейс держит под рукой целиком. */
 export const LOOKUPS = ['item', 'warehouse', 'recipe', 'equipment', 'vehicle', 'employee', 'account', 'article', 'user'];
 

@@ -45,7 +45,7 @@ export const CHECKS = [
     for (const o of e.all('payin')) if (o.posted && !o._del && o.date >= from && o.partner && !o.contract && !o.order && !o.lines.length && e.get('article', o.article)?.acc === '1210' && e.linked('partner', o.partner, 'contract').filter(c => !c.closed && c.side !== 'buy').length > 1) r.push(doc('payin', o, e.name('partner', o.partner), o.sum));
     return r;
   } },
-  { id: 'dupes', level: WARN, title: 'Похожие контрагенты', why: 'Один и тот же клиент заведён несколько раз — долги и продажи разъезжаются по карточкам. Откройте «Объединение дублей».', run(e) { return dupGroups(e).map(g => ({ text: g.list.map(x => x.name).join(' = '), sub: g.why, open: { kind: 'partner', id: g.list[0].id } })); } },
+  { id: 'dupes', level: WARN, title: 'Похожие контрагенты', why: 'Один и тот же клиент заведён несколько раз — долги и продажи разъезжаются по карточкам. Откройте «Объединение дублей».', run(e) { return dupGroups(e).map(g => ({ text: g.list.map(x => x.name).join(' = '), sub: g.why, open: { page: 's-dupes' } })); } },
   { id: 'nobin', level: WARN, title: 'Юрлица без БИН', why: 'Без БИН нельзя выписать счёт-фактуру, а дубли не находятся.', run(e) {
     const from = addDays(today(), -180);
     return e.list('partner', p => p.form !== 'fl' && !p.bin && [...e.linked('partner', p.id, 'shipment'), ...e.linked('partner', p.id, 'receipt')].some(x => x.posted && x.date >= from)).map(p => ({ text: p.name, open: { kind: 'partner', id: p.id } }));
@@ -86,7 +86,7 @@ export function dupGroups(e) {
     join(p => digits(p.bin), 'один БИН'); join(p => phoneKey(p.phone), 'один телефон'); join(p => { const k = orgKey(p.name); return k.length > 2 ? k : ''; }, 'одно название');
     const g = new Map(); for (const p of all) { const r = root.has(p.id) ? find(p.id) : null; if (r) (g.get(r) || g.set(r, []).get(r)).push(p); }
     const reasons = r => { const s = new Set(); for (const [k, v] of why) if (find(k) === r) for (const x of v) s.add(x); return [...s].join(', '); };
-    return [...g].filter(([, l]) => l.length > 1).map(([r, list]) => ({ why: reasons(r), list: list.sort((a, b) => (e.back.get('partner:' + b.id)?.size || 0) - (e.back.get('partner:' + a.id)?.size || 0)) }));
+    return [...g].filter(([, l]) => l.length > 1 && !l.every(p => p.uniq)).map(([r, list]) => ({ why: reasons(r), list: list.sort((a, b) => (e.back.get('partner:' + b.id)?.size || 0) - (e.back.get('partner:' + a.id)?.size || 0)) }));
   });
 }
 

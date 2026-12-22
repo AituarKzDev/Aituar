@@ -7,11 +7,12 @@ import { formView } from './form.js';
 import { reportView } from './report.js';
 import { homeView, workView } from './work.js';
 import { adminView, startClean } from './admin.js';
+import { bell } from './talk.js';
 import { loginView, setupView, passView, changePass, frame } from './auth.js';
 import { ROLES } from '../core/rights.js';
 
 const host = $('#app');
-setViews({ home: homeView, l: listView, d: formView, n: formView, r: reportView, w: workView, s: adminView });
+setViews({ home: homeView, l: listView, d: formView, n: formView, r: reportView, w: workView, s: adminView }, bell);
 
 async function start() {
   let st; try { st = await T.raw('state'); } catch (e) { return put(host, frame(h('h1', 'Программа не отвечает'), h('p', e.message), h('div', btn('Повторить', () => { put(host, spinner()); start(); }, { cls: 'main', ic: 'refresh' })))); }

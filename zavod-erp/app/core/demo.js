@@ -1,6 +1,6 @@
 // Демо-данные: ВЫМЫШЛЕННЫЙ завод, вымышленные клиенты, люди и цифры.
 // Программа «проживает» три-четыре месяца работы завода день за днём, чтобы было что посмотреть.
-import { today, nowISO, addDays, addMonths, monthOf, monthEnd, weekday, r2, r3, sum, fdate } from './util.js';
+import { today, nowISO, addDays, addHours, addMonths, monthOf, monthEnd, weekday, r2, r3, sum, fdate } from './util.js';
 import { calc, vatOn } from './rules.js';
 import { seedBase } from './seed.js';
 
@@ -288,6 +288,14 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
 
     docs.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.n - b.n);
     for (const { kind, at, raw: o } of docs) S(kind, { ...o, _at: at });
+    // живая переписка и забытый дубль клиента
+    const twin = S('partner', { id: 'c-alfa3', name: 'ТОО «Альфа-Строй»', form: 'too', role: 'client', phone: eng.get('partner', 'c-alfa').phone, manager: 'u-s2', source: 'call', _at: addDays(T, -20) + 'T11:00:00', _by: 'u-s2' });
+    S('payin', { id: 'payin-twin', date: addDays(T, -6), account: 'acc-bank', partner: twin.id, article: eng.article('1210'), sum: 480000, purpose: 'Оплата за газоблок', posted: true, _at: addDays(T, -6) + 'T15:10:00', _by: 'u-acc' });
+    const say = (kind, f, list) => { const o = eng.list(kind, f).sort((a, b) => a._at < b._at ? 1 : -1)[0]; if (o) for (const [h, by, to, text, seen] of list) S('note', { of: kind + ':' + o.id, text, to, at: [], seen: seen ? to : [], auto: false, _at: addHours(now, -h) + ':00', _by: by }); };
+    say('order', o => o.partner === 'c-beta' && o.state === 'work', [[19, 'u-s2', ['u-dir', 'u-acc'], 'Бета обещает закрыть долг в пятницу. Можно отгрузить ещё две машины под гарантийное письмо?', true], [3, 'u-dir', ['u-s2', 'u-acc'], 'Одну машину — да, вторую после оплаты.'], [1, 'u-acc', ['u-dir', 'u-s2'], 'Письмо получили, скан прикрепим к договору.']]);
+    say('shipment', o => o.date === T && !o.posted && o.state !== 'cancel', [[0.5, 'u-wh', ['u-s1', 'u-s2'], 'Водитель приехал без доверенности, ждём скан от клиента.']]);
+    say('partner', o => o.id === 'c-alfa', [[70, 'u-acc', ['u-s1'], 'Просят счета до 25 числа, иначе оплата уходит на следующий месяц.', true]]);
+    say('receipt', o => o.lines.some(l => l.item === 'it-sand'), [[26, 'u-pr', ['u-sup'], 'Песок пришёл влажнее обычного, воду в замесе уменьшили. Попросите поставщика закрывать кузов.']]);
     // прошлые месяцы закрыты, последний ждёт бухгалтера — чтобы был виден помощник закрытия месяца
     const lock = addMonths(monthOf(T), -1) + '-01'; if (lock > S0) eng.patch('org', 'main', { lock }, { trusted: true });
   }, 'Демо-данные');

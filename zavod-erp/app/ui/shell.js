@@ -9,7 +9,7 @@ import { BRAND, logo } from './brand.js';
 
 // ————— меню: раздел → страницы. l — список, r — отчёт, w — рабочее место, s — служебная —————
 export const WORK = { funnel: ['Воронка продаж', 'funnel', 'deal'], ship: ['Доска отгрузок', 'truck', 'shipment'], plan: ['План и автоклавы', 'calendar', 'plan'], supply: ['Что закупить', 'cart', 'purchase'], bank: ['Выписка банка', 'bank', 'payin', 'p'], sale: ['Быстрая продажа', 'bolt', 'order', 'w'], close: ['Закрытие месяца', 'lock', 'opening', 'p'] };
-export const ADMIN = { import: ['Загрузка из Excel', 'excel', u => can(u, 'partner', 'w') || can(u, 'item', 'w')], fields: ['Свои поля', 'edit', isBoss], log: ['Журнал действий', 'history', isBoss], backup: ['Резервные копии', 'db', u => u.role === 'admin' && S.mode === 'server'], help: ['Как пользоваться', 'info', () => true] };
+export const ADMIN = { import: ['Загрузка из Excel', 'excel', u => can(u, 'partner', 'w') || can(u, 'item', 'w')], fields: ['Свои поля', 'edit', isBoss], log: ['Журнал действий', 'history', isBoss], dupes: ['Объединение дублей', 'people', u => isBoss(u) || u.role === 'accountant'], backup: ['Резервные копии', 'db', u => u.role === 'admin' && S.mode === 'server'], help: ['Как пользоваться', 'info', () => true] };
 const MENU = [
   ['Главное', 'home', ['home', 'l-task', 'r-top10']],
   ['Продажи', 'order', ['w-funnel', 'w-sale', 'l-deal', 'l-order', 'l-partner', 'l-contract', 'l-price', 'r-debts', 'r-recon', 'r-sales', 'r-portfolio', 'r-funnel', 'r-planfact']],
@@ -18,7 +18,7 @@ const MENU = [
   ['Снабжение', 'cart', ['w-supply', 'l-purchase', 'l-receipt', 'r-suppliers']],
   ['Деньги', 'moneyin', ['l-payin', 'l-payout', 'w-bank', 'l-cashmove', 'l-offset', 'r-cash', 'r-payplan', 'l-salary', 'l-employee', 'l-account', 'l-article']],
   ['Учёт и прибыль', 'scales', ['w-close', 'r-check', 'r-pnl', 'r-balance', 'r-vat', 'r-tb', 'r-entries', 'l-asset', 'l-opening']],
-  ['Настройки', 'gear', ['d-org-main', 'l-user', 'l-item', 's-import', 's-fields', 's-log', 's-backup', 's-help']],
+  ['Настройки', 'gear', ['d-org-main', 'l-user', 'l-item', 's-import', 's-dupes', 's-fields', 's-log', 's-backup', 's-help']],
 ];
 export function pageInfo(route) {
   const [t, name] = route.split('-');
@@ -34,7 +34,7 @@ const CREATE = ['deal', 'order', 'shipment', 'payin', 'payout', 'batch', 'load',
 
 // ————— вкладки —————
 export const tabs = []; let cur = null, views = {}, root, bar, main, side, bell;
-export const setViews = v => { views = v; };
+export const setViews = (v, b) => { views = v; ringer = b; }; let ring = null, ringer = null;
 const parse = route => { const m = /^([a-z]+)(?:-([a-z0-9]+))?(?:-(.+))?$/i.exec(route) || []; return { type: m[1] || 'home', name: m[2], id: m[3] }; };
 const MAX = 14;
 
@@ -47,7 +47,7 @@ export function go(route, opts) {
 /** Ссылка из отчёта или рабочего стола: {kind,id} | {list,where} | {report,params} | {work}. */
 export function open(x) {
   if (!x) return; if (x.kind === 'close') return go('r-entries', { params: { from: x.id + '-01', to: x.id + '-31' } });
-  if (x.kind) { if (!can(S.user, x.kind)) return toast('Нет доступа к этому документу', 'info'); return go(`d-${x.kind}-${x.id}`); }
+  if (x.page) return go(x.page); if (x.kind) { if (!can(S.user, x.kind)) return toast('Нет доступа к этому документу', 'info'); return go(`d-${x.kind}-${x.id}`, x.sub ? { sub: x.sub } : undefined); }
   if (x.list) return go('l-' + x.list, { where: x.where, from: x.from, to: x.to, all: true }); if (x.report) return go('r-' + x.report, { params: x.params || {} }); if (x.work) return go('w-' + x.work);
 }
 let seq = 0;
@@ -69,9 +69,12 @@ function add(route, opts = {}, lazy) {
   const free = tabs.filter(x => x !== t && !x.dirty && x.route !== 'home').sort((a, b) => a.used - b.used); if (tabs.length > MAX && free[0]) drop(free[0]);
   return t;
 }
+/** Раздел меню, к которому относится страница: у документа — его список. */
+const nearest = t => (t.type === 'd' || t.type === 'n') && t.route !== 'd-org-main' ? 'l-' + t.name : t.route;
 function show(t) {
   closePop(); if (cur && cur !== t) { cur.scroll = main.scrollTop; cur.el.hidden = true; } const same = cur === t; cur = t; t.used = ++seq; t.el.hidden = false; t.load?.(); if (!same) main.scrollTop = t.scroll;
   if (location.hash.slice(1) !== t.route) history.pushState(null, '', '#' + t.route);
+  if (!same) { const d = $$('.side a[data-r]').find(a => a.dataset.r === nearest(t))?.closest('details'); if (d) d.open = true; }
   document.title = t.title + ' — ' + BRAND; document.body.classList.remove('nav'); if (t.stale) { t.stale = false; t.refresh?.(); } t.onshow?.(); paint(); save();
 }
 export async function close(t = cur, force) {
@@ -101,7 +104,7 @@ function paint() {
   put(bar, tabs.map(t => h('div', { class: 'tab' + (t === cur ? ' on' : ''), onauxclick: e => { if (e.button === 1) { e.preventDefault(); close(t); } } }, h('a', { href: '#' + t.route, 'aria-current': t === cur ? 'page' : null, title: t.title, onclick: e => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); show(t); } }, icon(t.ic || 'dot'), h('span', t.title), t.dirty && h('b.dirty', { title: 'Есть несохранённые изменения' })), t.route !== 'home' && h('button', { type: 'button', 'aria-label': 'Закрыть вкладку ' + t.title, onclick: () => close(t) }, icon('x')))));
   $('.tab.on', bar)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const c = $('.crumb', root); if (c) put(c, cur?.route !== 'home' && h('button', { type: 'button', 'aria-label': 'Назад', onclick: () => close() }, icon('left')), h('strong', cur?.title || ''));
-  for (const a of $$('.side a[data-r]')) a.classList.toggle('on', a.dataset.r === cur?.route);
+  const near = cur && nearest(cur); for (const a of $$('.side a[data-r]')) { a.classList.toggle('on', a.dataset.r === cur?.route); a.classList.toggle('near', a.dataset.r === near && near !== cur.route); }
   document.title = (cur?.title || '') + ' — ' + BRAND;
 }
 
@@ -136,7 +139,7 @@ export function mount(host, actions) {
   side = h('aside.side'); bar = h('div.tabs', { role: 'navigation', 'aria-label': 'Открытые вкладки' }); main = h('main.main', { id: 'main', tabindex: -1 }); bell = h('span.net', { hidden: true }, 'Нет связи с сервером');
   const plus = btn('Создать', () => menu(plus, CREATE.filter(k => can(S.user, k, 'w')).map(k => ({ label: KINDS[k].one, ic: KINDS[k].icon, run: () => create(k) }))), { ic: 'plus', cls: 'dark', title: 'Создать документ' });
   const who = h('button.who', { type: 'button', 'aria-haspopup': 'menu', onclick: () => menu(who, userMenu(actions)) }, h('span.ava', { 'aria-hidden': 'true' }, (S.user.name.match(/[a-zа-яёәғқңөұүһі]+/gi) || ['•']).slice(0, 2).map(x => x[0]).join('').toUpperCase()), h('span', h('b', S.user.name), h('small', ROLES[S.user.role]?.name)));
-  root = h('div.app', side, h('div.shade', { onclick: () => document.body.classList.remove('nav') }), h('div.work', h('header.top', h('button.icon.burger', { type: 'button', 'aria-label': 'Меню', onclick: () => document.body.classList.toggle('nav') }, icon('menu')), h('div.crumb'), h('button.search', { type: 'button', onclick: palette }, icon('search'), h('span', 'Поиск: клиент, номер, БИН'), h('kbd', 'Ctrl K')), bell, S.mode === 'demo' && h('span.demo', 'Демо: вымышленный завод'), plus, who), bar, main));
+  ring = ringer?.(); root = h('div.app', side, h('div.shade', { onclick: () => document.body.classList.remove('nav') }), h('div.work', h('header.top', h('button.icon.burger', { type: 'button', 'aria-label': 'Меню', onclick: () => document.body.classList.toggle('nav') }, icon('menu')), h('div.crumb'), h('button.search', { type: 'button', onclick: palette }, icon('search'), h('span', 'Поиск: клиент, номер, БИН'), h('kbd', 'Ctrl K')), bell, S.mode === 'demo' && h('span.demo', 'Демо: вымышленный завод'), plus, ring.el, who), bar, main));
   put(host, root); drawSide();
   const kept = local.get('tabs')?.user === S.user.id ? local.get('tabs') : null, want = location.hash.slice(1), may = r => r && !r.startsWith('n-') && pageInfo(r).ok;
   add('home', {}, true); for (const r of kept?.list || []) if (r !== 'home' && may(r)) add(r, {}, true);
@@ -166,6 +169,6 @@ addEventListener('keydown', e => {
   else if (e.altKey && k === 'KeyW') { e.preventDefault(); close(); }
 });
 const fresh = later(() => { for (const t of tabs) if (t.refresh) { if (t === cur) t.refresh('live'); else t.stale = true; } }, 350);
-on('change', c => { for (const t of tabs) t.onchange?.(c); fresh(); }); on('look', () => { if (side) drawSide(); });
+on('change', c => { for (const t of tabs) t.onchange?.(c); if (c.kind === 'note' || c.kind === '*') { if (c.kind === '*' || c.to?.includes(S.user?.id)) ring?.load(c.kind === 'note'); } if (c.kind !== 'note' && c.kind !== 'file') fresh(); }); on('look', () => { if (side) drawSide(); });
 on('online', ok => { if (bell) bell.hidden = ok; });
-export const unmount = () => { keep.now(); for (const t of tabs.splice(0)) { t.ondrop?.(); t.el.remove(); } cur = root = bar = null; };
+export const unmount = () => { keep.now(); for (const t of tabs.splice(0)) { t.ondrop?.(); t.el.remove(); } cur = root = bar = ring = null; };

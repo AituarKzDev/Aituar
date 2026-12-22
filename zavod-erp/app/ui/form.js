@@ -6,6 +6,9 @@ import { go, create, open, close, current, keep } from './shell.js';
 import { panelBlock, stateChip, val, pallets } from './blocks.js';
 import { mark } from './list.js';
 import { PRINTS, printForm, printsFor } from './print.js';
+import { talkPart } from './talk.js';
+import { joinDialog, canMerge } from './dupes.js';
+import { MERGE } from '../core/merge.js';
 import { KINDS, opt, titleOf, docTitle, LOST } from '../core/schema.js';
 import { calc, cellChange, isM3, palletsFor } from '../core/rules.js';
 import { can, sees } from '../core/rights.js';
@@ -28,11 +31,11 @@ export async function formDialog(kind, preset) {
 }
 setMaker(formDialog);
 
-const ACTION = { create: 'Создание', edit: 'Изменение', post: 'Проведение', unpost: 'Отмена проведения', delete: 'Пометка на удаление', restore: 'Снятие пометки', bulk: 'Массовая загрузка', login: 'Вход', password: 'Пароль', backup: 'Копия базы' };
+const ACTION = { create: 'Создание', edit: 'Изменение', post: 'Проведение', unpost: 'Отмена проведения', delete: 'Пометка на удаление', restore: 'Снятие пометки', bulk: 'Массовая загрузка', state: 'Смена состояния', merge: 'Объединение дублей', note: 'Сообщение', unnote: 'Удалено сообщение', file: 'Прикреплён файл', unfile: 'Удалён файл', login: 'Вход', password: 'Пароль', backup: 'Копия базы' };
 
 export function mountForm(host, kind, pack, { tab, mini } = {}) {
   const K = KINDS[kind]; let o, P, isNew, ro, dirty = false, ver = 0, key = newKey(), sub = 'doc', busy = false, stale = false;
-  let ctl = [], tbls = [], after = [];
+  let ctl = [], tbls = [], after = [], chat = null;
   const full = o => (kind === 'contract' ? 'Договор ' : '') + titleOf(kind, o);
   const extra = () => (S.org.extra?.[kind] || []).map(x => ({ ...x, name: x.key }));
 
@@ -142,7 +145,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     if (kind === 'user' && S.user.role === 'admin' && !isNew && S.mode === 'server') a.push(btn('Задать пароль', () => setPass(o), { ic: 'lock' }));
     if (prints.length) { const b = btn('Печать', () => prints.length === 1 ? print(prints[0]) : menu(b, prints.map(p => ({ label: PRINTS[p], ic: 'print', run: () => print(p) }))), { ic: 'print' }); a.push(b); }
     const bases = (K.base || []).filter(k => can(S.user, k, 'w')); if (bases.length && !isNew && !o._del) { const b = btn('Создать', () => menu(b, [{ head: 'На основании этой записи' }, ...bases.map(k => ({ label: KINDS[k].one, ic: KINDS[k].icon, run: async () => { if (dirty && !(await save())) return; create(k, { base: { kind, id: o.id } }); } }))]), { ic: 'plus' }); a.push(b); }
-    if (!isNew) { if (w && !K.single) more.push({ label: 'Скопировать', ic: 'copy', run: () => create(kind, { copy: o.id }) }); if (o.posted && P.can.p) more.push({ label: 'Отменить проведение', ic: 'undo', run: () => run('unpost', 'Проведение отменено') }); if (P.can.d && !o._del && !K.single) more.push('-', { label: 'Пометить на удаление', ic: 'trash', danger: true, run: async () => { if (await ask('Пометить на удаление?', `«${titleOf(kind, o)}» исчезнет из списков и отчётов. Вернуть можно: в списке «Ещё → Показать удалённые».`, 'Пометить', { danger: true })) run('remove', 'Помечено на удаление'); } }); }
+    if (!isNew) { if (w && !K.single) more.push({ label: 'Скопировать', ic: 'copy', run: () => create(kind, { copy: o.id }) }); if (P.can.d && !o._del && MERGE.includes(kind) && canMerge(S.user, kind)) more.push({ label: 'Объединить с дублем', ic: 'people', run: async () => { if (dirty && !(await save())) return; if (await joinDialog(kind, o, full(o))) apply(await call('get', { kind, id: o.id }), true); } }); if (o.posted && P.can.p) more.push({ label: 'Отменить проведение', ic: 'undo', run: () => run('unpost', 'Проведение отменено') }); if (P.can.d && !o._del && !K.single) more.push('-', { label: 'Пометить на удаление', ic: 'trash', danger: true, run: async () => { if (await ask('Пометить на удаление?', `«${titleOf(kind, o)}» исчезнет из списков и отчётов. Вернуть можно: в списке «Ещё → Показать удалённые».`, 'Пометить', { danger: true })) run('remove', 'Помечено на удаление'); } }); }
     const m = more.length ? btn('', () => menu(m, more), { ic: 'more', cls: 'icon', title: 'Ещё' }) : null; put(bar, a, m, dirty && h('small.unsaved', 'Не записано'));
   }
   async function print(p) { if (dirty && !(await save())) return; printForm(p, { kind, id: o.id }); }
@@ -167,7 +170,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
   async function run(m, text) { if (busy) return; busy = true; try { apply(await call(m, { kind, id: o.id }, newKey()), true); toast(text); } catch (e) { busy = false; await fault(e, async f => { try { apply(await call(m, { kind, id: o.id, force: f }, newKey()), true); toast(text); return true; } catch (x) { oops(x); return false; } }); } finally { busy = false; } }
   async function act(a) {
     if (dirty && !(await save())) return; let args = {};
-    if (a.ask === 'lost') { args = await askLost(); if (!args) return; } else if (a.id === 'deliv') { const inp = h('input.inp', { type: 'text', value: o.taker || '' }); args = await dialog({ title: 'Груз доставлен', body: field('Кто получил (ФИО) — можно не заполнять', inp, { wide: true }), buttons: [{ label: 'Отмена' }, { label: 'Доставлена', main: true, run: () => ({ taker: inp.value.trim() || null }) }] }); if (!args) return; }
+    if (a.ask === 'why') { const inp = h('textarea.inp', { rows: 2 }); args = await dialog({ title: a.label, body: field('Почему — человек увидит это в уведомлении', inp, { wide: true }), buttons: [{ label: 'Отмена' }, { label: a.label, main: true, run: () => ({ text: inp.value.trim() || null }) }] }); if (!args) return; } else if (a.ask === 'lost') { args = await askLost(); if (!args) return; } else if (a.id === 'deliv') { const inp = h('input.inp', { type: 'text', value: o.taker || '' }); args = await dialog({ title: 'Груз доставлен', body: field('Кто получил (ФИО) — можно не заполнять', inp, { wide: true }), buttons: [{ label: 'Отмена' }, { label: 'Доставлена', main: true, run: () => ({ taker: inp.value.trim() || null }) }] }); if (!args) return; }
     if (a.confirm && !(await ask(a.label + '?', a.confirm.replace(/^[^?]*\?\s*/, ''), a.label, { no: 'Нет' }))) return;
     try { const r = await call('act', { kind, id: o.id, act: a.id, args }, newKey()); if (r.open) return create(r.open.kind, { base: r.open.base }); apply(r, true); toast(a.label + ' — готово'); } catch (e) { await fault(e, () => false); }
   }
@@ -177,8 +180,8 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
   function draw() {
     ctl = []; tbls = []; after = [];
     if (mini) { put(host, h('div.form.mini', K.form.map(group), extra().length ? h('section.grp', h('div.fields', extra().map(x => box(x.key, x)))) : null)); return; }
-    const st = K.stateField && o[K.stateField] ? stateChip([kind, o[K.stateField]]) : null, subs = [['doc', K.type === 'doc' ? 'Документ' : 'Карточка']]; if (!isNew) { if (K.posts && sees(S.user, 'cost')) subs.push(['entries', 'Проводки']); if (K.type === 'doc') subs.push(['links', 'Цепочка']); subs.push(['history', 'История']); }
-    put(head, h('div.doc-title', K.type === 'doc' && !isNew ? mark(kind, o) : h('span.st', icon(K.icon)), h('h1', isNew ? K.one : full(o)), K.type === 'doc' && !isNew && !K.title && h('span.when', 'от ' + fdate(o.date)), isNew ? chip('Новый', 'info') : st, K.posts && !isNew && !o._del && chip(o.posted ? 'Проведён' : 'Не проведён', o.posted ? 'ok' : 'warn'), o._del && chip('Удалён', 'bad')), subs.length > 1 && h('nav.subs', { 'aria-label': 'Части карточки' }, subs.map(([v, l]) => h('button', { type: 'button', class: v === sub ? 'on' : '', 'aria-pressed': v === sub ? 'true' : 'false', onclick: () => { sub = v; draw(); } }, l))));
+    const st = K.stateField && o[K.stateField] ? stateChip([kind, o[K.stateField]]) : null, subs = [['doc', K.type === 'doc' ? 'Документ' : 'Карточка']]; if (!isNew) { if (K.posts && sees(S.user, 'cost')) subs.push(['entries', 'Проводки']); if (K.type === 'doc') subs.push(['links', 'Цепочка']); subs.push(['talk', 'Обсуждение и файлы' + (P.talk?.n + P.talk?.f ? ` · ${P.talk.n + P.talk.f}` : '')], ['history', 'История']); }
+    put(head, h('div.doc-title', K.type === 'doc' && !isNew ? mark(kind, o) : h('span.st', icon(K.icon)), h('h1', isNew ? K.one : full(o)), K.type === 'doc' && !isNew && !K.title && h('span.when', 'от ' + fdate(o.date)), isNew ? chip('Новый', 'info') : st, K.posts && !isNew && !o._del && chip(o.posted ? 'Проведён' : 'Не проведён', o.posted ? 'ok' : 'warn'), o._del && chip('Удалён', 'bad')), subs.length > 1 && h('nav.subs', { 'aria-label': 'Части карточки' }, subs.map(([v, l]) => h('button', { type: 'button', class: v === sub ? 'on' : '', 'aria-pressed': v === sub ? 'true' : 'false', onclick: () => { if (sub === 'talk' && v === 'talk') return; if (v === 'talk' && chat) chat.load(); sub = v; draw(); } }, l, v === 'talk' && P.talk?.un > 0 && h('i.un', { title: 'Есть новое' })))));
     actions(); put(side); if (sub === 'doc') doc(); else part();
     put(host, h('div.page.form', head, bar, h('div.cols', body, side))); if (sub === 'doc') pan();
   }
@@ -188,7 +191,9 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     put(body, o.rev && ro && !o._del && P.can.w === false && h('p.note', 'Только просмотр: менять этот раздел может другая роль.'), pre, own.length ? h('section.grp', h('h3', 'Свои поля'), h('div.fields', own.map(x => box(x.key, x)))) : null, Ts, post.filter(Boolean).length || K.totals ? h('div.after', h('div', post), totals()) : null, !isNew && h('p.stamp', `${o._at ? 'Создано ' + fdt(o._at) : ''}${o._by ? ' · ' + nameOf('user', o._by) : ''}${o.rev > 1 && o._upd ? ` · изменено ${fdt(o._upd)}${o._updBy ? ' · ' + nameOf('user', o._updBy) : ''}` : ''}`));
   }
   const pan = () => put(side, (P.panel || []).map(panelBlock), K.tables.log && !isNew ? talk() : null);
+  const fromTalk = d => { P.talk = { n: d.notes.length, f: d.files.length, un: 0 }; const b = $('nav.subs button.on', head); if (b && sub === 'talk') b.textContent = 'Обсуждение и файлы' + (P.talk.n + P.talk.f ? ` · ${P.talk.n + P.talk.f}` : ''); };
   async function part() {
+    if (sub === 'talk') { chat ||= talkPart(kind, o.id, fromTalk); return put(body, chat.el); }
     put(body, spinner()); const my = sub;
     try {
       if (sub === 'entries') { const { rows } = await call('entries', { kind, id: o.id }); if (my !== sub) return; put(body, h('p.hint', 'Как документ отразился в учёте. Проводки создаются сами, менять их руками не нужно.'), !rows.length ? h('p.none', o.posted ? 'Этот документ проводок не создаёт' : 'Проводки появятся, когда документ проведут') : h('div.scroll', h('table.grid', h('thead', h('tr', ['Дебет', 'Кредит', 'Кол-во', 'Сумма'].map((x, i) => h('th', { class: i > 1 ? 'r' : '' }, x)))), h('tbody', rows.map(x => h('tr', h('td', { data: { l: 'Дебет' } }, h('b', x.dr), ' ', x.drName, h('small', x.drAn)), h('td', { data: { l: 'Кредит' } }, h('b', x.cr), ' ', x.crName, h('small', x.crAn)), h('td.r', { data: { l: 'Кол-во' } }, x.q ? qty(x.q) : ''), h('td.r', { data: { l: 'Сумма' } }, money(x.v, false)))))))); }
@@ -203,11 +208,11 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     return h('section.pan', h('header', h('h3', 'Общение с клиентом')), P.can.w && !o._del && h('div.talk', h('div.two', type, next), text, step, btn('Записать разговор', async () => { if (!text.value.trim()) return text.focus(); if (dirty && !(await save())) return; try { apply(await call('act', { kind, id: o.id, act: 'note', args: { type: type.value, text: text.value.trim(), next: next.value || undefined, step: step.value.trim() || undefined } }, newKey()), true); toast('Записано'); } catch (e) { oops(e); } }, { cls: 'small' })), log.length ? h('ol.log', log.map(x => h('li', h('small', fdt(x.at), x.by && ' · ' + nameOf('user', x.by), ' · ', opt(KINDS.deal.tables.log.cols.type, x.type)?.[1]), h('p', x.text)))) : h('p.none', 'Записей пока нет'));
   }
 
-  apply(pack);
+  apply(pack); if (tab?.opts.sub && !isNew) { sub = tab.opts.sub; delete tab.opts.sub; draw(); }
   if (tab) {
     tab.keys = { save: () => { if (P.can.w && !o._del && !ro) return save(); }, post: () => { if (K.posts && !o.posted && P.can.p) return save(true); return P.can.w && !ro ? save() : null; } };
-    const again = async () => { if (isNew) return; let r; try { r = await call('get', { kind, id: o.id }); } catch { return; } if (r.obj.rev !== o.rev) { if (!dirty) { apply(r, true); return; } if (!stale) { stale = true; toast(`Запись «${titleOf(kind, o)}» изменил другой пользователь`, 'warn', { action: 'Показать свежую', onaction: () => apply(r, true), ms: 20000 }); } } else if (!dirty && sub === 'doc') { P.panel = r.panel; P.acts = r.acts; pan(); actions(); } };
-    tab.refresh = again; tab.reopen = () => {}; tab.draft = () => ({ obj: o, key });
+    const again = async () => { if (isNew) return; let r; try { r = await call('get', { kind, id: o.id }); } catch { return; } if (r.obj.rev !== o.rev) { if (!dirty) { apply(r, true); return; } if (!stale) { stale = true; toast(`Запись «${titleOf(kind, o)}» изменил другой пользователь`, 'warn', { action: 'Показать свежую', onaction: () => apply(r, true), ms: 20000 }); } } else if (!dirty && sub === 'doc') { P.panel = r.panel; P.acts = r.acts; if (P.talk?.n !== r.talk?.n || P.talk?.f !== r.talk?.f || P.talk?.un !== r.talk?.un) { P.talk = r.talk; draw(); } else { pan(); actions(); } } };
+    tab.refresh = again; tab.reopen = x => { if (x.sub && !isNew && x.sub !== sub) { sub = x.sub; draw(); } chat?.load(); }; tab.onchange = c => { if (c.of === kind + ':' + o.id) chat && sub === 'talk' ? chat.load() : again(); }; tab.draft = () => ({ obj: o, key });
     // не успели записать до обновления страницы: возвращаем как было и сверяем, не изменил ли запись кто-то другой
     const d = tab.opts.draft; if (d) { delete tab.opts.draft; if (ro) toast(`«${titleOf(kind, o)}» больше нельзя изменить, незаписанные правки не вернулись`, 'warn'); else { o = d.obj; key = d.key || key; isNew = !o.rev; draw(); touch(); recalc(); again(); } }
   }

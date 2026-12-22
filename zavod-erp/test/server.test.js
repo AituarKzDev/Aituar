@@ -15,7 +15,7 @@ async function start(dir) {
   const client = () => {
     let cookie = '';
     const api = async (name, body = {}, h = {}) => { const r = await fetch(url + '/api/' + name, { method: 'POST', headers: { 'content-type': 'application/json', 'x-zavod': '1', cookie, ...h }, body: JSON.stringify(body) }); const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0]; const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch { /* пусто */ } return { status: r.status, ...(j || {}), cookieLine: c }; };
-    return { api, call: async (m, p) => { const x = await api('call', { m, p }); if (x.error) throw Object.assign(new Error(x.error.message), x.error); return x.r; }, get: path => fetch(url + path, { headers: { cookie } }) };
+    return { api, call: async (m, p) => { const x = await api('call', { m, p }); if (x.error) throw Object.assign(new Error(x.error.message), x.error); return x.r; }, get: path => fetch(url + path, { headers: { cookie } }), send: (path, buf, h) => fetch(url + path, { method: 'POST', headers: { cookie, ...h }, body: buf }) };
   };
   return { url, client, stop: () => new Promise(ok => { p.on('exit', ok); p.kill('SIGTERM'); }) };
 }
@@ -103,6 +103,29 @@ test('вторая копия задаётся с экрана: проверяе
     assert.match((await b.api('copyto', { dir: usb })).error.message, /администратор/);
     assert.equal((await set('')).r.ok, true); assert.equal((await now()).copyTo, null);
   } finally { await s.stop(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('файлы к документам: загрузка, показ, права, вторая копия и восстановление', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zavod-')), data = join(dir, 'data'), usb = join(dir, 'usb'); let s = await start(data);
+  try {
+    const a = s.client(); await a.api('setup', { name: 'Завод', user: 'Босс', login: 'boss', password: 'секрет-123' });
+    const c = (await a.call('save', { kind: 'partner', obj: { name: 'Клиент', role: 'client' } })).obj, sal = (await a.call('save', { kind: 'employee', obj: { name: 'Рабочий', dept: 'prod' } })).obj;
+    const mk = async (login, role) => { const u = await a.call('save', { kind: 'user', obj: { name: login, login, role } }); await a.api('setpass', { id: u.obj.id, password: 'пароль-1' }); const b = s.client(); await b.api('login', { login, password: 'пароль-1' }); return b; };
+    const sales = await mk('prod', 'sales'), look = await mk('gost', 'viewer'), png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    const up = (cl, kind, id, name, buf, type, h = {}) => cl.send(`/api/upload?kind=${kind}&id=${id}&name=${encodeURIComponent(name)}`, buf, { 'content-type': type, 'x-zavod': '1', ...h });
+    const f = await (await up(sales, 'partner', c.id, 'Схема проезда.png', png, 'image/png')).json(); assert.equal(f.r.name, 'Схема проезда.png'); assert.equal(f.r.size, 16);
+    const g = await a.get('/api/file/' + f.r.id); assert.equal(g.headers.get('content-type'), 'image/png'); assert.match(g.headers.get('content-disposition'), /^inline/); assert.match(g.headers.get('content-security-policy'), /sandbox/); assert.deepEqual(Buffer.from(await g.arrayBuffer()), png);
+    const html = (await (await up(a, 'partner', c.id, '../../злая.html', Buffer.from('<script>1</script>'), 'text/html')).json()).r, hg = await a.get('/api/file/' + html.id); assert.match(hg.headers.get('content-disposition'), /^attachment/); assert.equal(hg.headers.get('content-type'), 'application/octet-stream'); assert.doesNotMatch(html.name, /[\\/]/);
+    assert.equal((await s.client().get('/api/file/' + f.r.id)).status, 401); assert.equal((await up(a, 'partner', c.id, 'x', png, 'image/png', { 'x-zavod': '' })).status, 403); assert.equal((await up(a, 'partner', c.id, 'x', png, 'image/png', { origin: 'http://evil.example' })).status, 403);
+    assert.match((await (await up(look, 'partner', c.id, 'x.png', png, 'image/png')).json()).error.message, /Только просмотр/); assert.match((await (await up(sales, 'salary', 'нет', 'x.png', png, 'image/png')).json()).error.message, /Нет доступа/); assert.match((await (await up(a, 'partner', 'нет', 'x.png', png, 'image/png')).json()).error.message, /не найдена/);
+    assert.match((await (await up(a, 'partner', c.id, 'большой.bin', Buffer.alloc(25e6 + 10), 'application/zip')).json()).error.message, /больше 25/); assert.match((await (await up(a, 'partner', c.id, 'пусто', Buffer.alloc(0), 'text/plain')).json()).error.message, /пустой/);
+    assert.equal(readdirSync(join(data, 'files')).length, 2, 'лишнего на диске не остаётся'); assert.equal((await a.call('talk', { kind: 'partner', id: c.id })).files.length, 2); assert.equal((await a.call('history', { kind: 'partner', id: c.id })).rows.filter(x => x.action === 'file').length, 2);
+    assert.match((await a.api('copyto', { dir: usb })).r.ok ? 'ok' : '', /ok/); for (let i = 0; i < 50 && !readdirSync(usb).includes('files'); i++) await new Promise(r => setTimeout(r, 40)); await new Promise(r => setTimeout(r, 100)); assert.equal(readdirSync(join(usb, 'files')).length, 2);
+    await a.call('detach', { id: f.r.id }); assert.equal((await a.get('/api/file/' + f.r.id)).status, 404); await s.stop();
+    // сгорел диск: поднимаем всё из второй копии на новом компьютере
+    const fresh = join(dir, 'new'), db = readdirSync(usb).find(x => x.endsWith('.db')); execFileSync(process.execPath, [main, '--data', fresh, '--restore', join(usb, db)]); assert.equal(readdirSync(join(fresh, 'files')).length, 2);
+    s = await start(fresh); const n = s.client(); await n.api('login', { login: 'boss', password: 'секрет-123' }); assert.equal((await n.get('/api/file/' + f.r.id)).status, 200);
+  } finally { await s.stop().catch(() => {}); rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('флешка не забивается: остаются 30 дней и по одной копии за месяц, ручные копии целы', () => {

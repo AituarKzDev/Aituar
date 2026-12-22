@@ -47,5 +47,9 @@ export const acc = (m, k, v) => m.set(k, r2((m.get(k) || 0) + v));
 export const accq = (m, k, v) => m.set(k, r3((m.get(k) || 0) + v));
 export const openLink = (kind, id) => ({ kind, id });
 export const name = (e, k, id) => e.name(k, id) || '—';
+/** Головная компания группы: у самостоятельного клиента — он сам. */
+export function headOf(e, id) { let p = e.get('partner', id); for (let n = 0; n < 5 && p?.head && p.head !== p.id; n++) { const h = e.get('partner', p.head); if (!h || h._del || h.id === id) break; p = h; } return p?.id || id; }
+/** Все компании группы, куда входит этот клиент. */
+export const groupOf = (e, id) => { const h = headOf(e, id); return new Set([h, id, ...e.list('partner', p => p.head && headOf(e, p.id) === h).map(p => p.id)]); };
 /** Менеджер продажи: из заказа, а если заказа нет — из карточки клиента. */
 export const mgrOf = (e, o) => e.get('order', o.order)?.manager || e.get('partner', o.partner)?.manager || null;
