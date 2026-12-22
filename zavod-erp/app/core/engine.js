@@ -225,7 +225,7 @@ export class Engine {
     const K = KINDS[kind];
     Object.freeze(o);
     const affects = (K.posts && (o.posted || prev?.posted)) || (LEDGER_CATS.has(kind) && this.pm.size > 0 && this._ledgerCat(kind, o, prev));
-    const from = !affects ? null : K.type === 'cat' ? '0000-00-00' : [prev?.posted ? prev.date : null, o.posted ? o.date : null].filter(Boolean).sort()[0];
+    const from = !affects ? null : K.type === 'cat' || kind === 'opening' ? '0000-00-00' : [prev?.posted ? prev.date : null, o.posted ? o.date : null].filter(Boolean).sort()[0];
     if (this.bulk) { this._put(kind, o, prev); this.bulk.push([kind, o]); if (from) this.ledger.touch(from); return o; }
     const strict = affects && K.posts && !this.org?.neg && !opts.trusted;
     let was = null;

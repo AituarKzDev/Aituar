@@ -277,6 +277,18 @@ button.tile:hover .t-label,button.tile:hover .t-sub,button.tile:hover .t-val,but
 .start li span{flex:1;font-weight:550}.start li small{display:block}
 .start li.ok{color:var(--ink3)}.start li.ok .i:first-child{color:var(--ok)}
 .start li button:hover span{text-decoration:underline}
+/* закрытие месяца: шаги сверху вниз */
+.month{min-width:128px;text-align:center;align-self:center}
+.steps{border-top:1px solid var(--line2)}
+.steps>li{display:flex;gap:12px;align-items:flex-start;padding:14px 4px;border-bottom:1px solid var(--line)}
+.steps>li>div{flex:1;min-width:0}.steps>li>.btn{flex:none}
+.steps h3{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font:600 15px/1.35 Onest,"Segoe UI",sans-serif}
+.steps h3 small{font-weight:500}.steps p{color:var(--ink2);max-width:75ch}
+.st-ic{flex:none;width:24px;height:24px;display:grid;place-items:center;color:var(--ink3)}
+.s-ok .st-ic,.s-ok h3 small{color:var(--ok)}.s-todo .st-ic,.s-todo h3 small{color:var(--bad)}.s-warn .st-ic,.s-warn h3 small{color:var(--warn)}
+.steps>.s-ok h3{font-weight:500}
+.st-rows{margin-top:8px;max-width:520px}.st-rows>div{display:flex;justify-content:space-between;gap:16px;padding:4px 0;border-top:1px solid var(--line)}.st-rows small{display:block}
+.st-links{display:flex;gap:4px 14px;flex-wrap:wrap;margin-top:6px}
 
 /* графики */
 .plot svg{display:block;width:100%;height:auto;touch-action:pan-y}

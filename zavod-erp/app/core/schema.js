@@ -254,10 +254,10 @@ export const KINDS = {
       state: e('Состояние', [['plan', 'Запланирована', ''], ['load', 'На погрузке', 'warn'], ['done', 'Отгружена', 'info'], ['deliv', 'Доставлена', 'ok'], ['cancel', 'Отменена', 'mute']], { def: 'plan', ro: 1 }),
       how: e('Как везём', HOW, { def: 'self' }), vehicle: r('Машина', 'vehicle'), car: s('Номер машины'), driver: s('Водитель'), dphone: ph('Телефон водителя'), object: s('Куда', { span: 2 }), deliv: m('Доставка, ₸'),
       withPal: b('Брать залог за поддоны', { def: true }), palPrice: m('Залог за поддон', { def: 'palPrice', show: o => o.withPal }), pal: i('Поддонов', ro), palSum: m('Залог за поддоны', ro), vol: n('Объём, м³', ro), weight: n('Вес груза, кг', ro), goods: m('Товары', ro), total: m('Всего с НДС', ro), vat: p('НДС, %', { def: 'vat' }), vatSum: m('в том числе НДС', ro), pay: m('Долг по отгрузке', ro),
-      proxy: s('Доверенность (№, дата)'), taker: s('Кто получил (ФИО)'), note: tx('Комментарий', { span: 2 }),
+      proxy: s('Доверенность (№, дата)'), taker: s('Кто получил (ФИО)'), esf: s('ЭСФ (№, дата)', { hint: 'Электронный счёт-фактура: попадёт в реестр НДС' }), note: tx('Комментарий', { span: 2 }),
     },
     tables: { lines: { label: 'Что грузим', req: 1, cols: sellLines } },
-    form: [['order', 'partner', 'contract', 'date', 'time', 'wh'], { t: 'Машина', f: ['how', 'vehicle', 'car', 'driver', 'dphone', 'object', 'deliv'] }, { after: 'lines', f: ['withPal', 'palPrice', 'vat', 'proxy', 'taker', 'note'] }],
+    form: [['order', 'partner', 'contract', 'date', 'time', 'wh'], { t: 'Машина', f: ['how', 'vehicle', 'car', 'driver', 'dphone', 'object', 'deliv'] }, { after: 'lines', f: ['withPal', 'palPrice', 'vat', 'proxy', 'taker', 'esf', 'note'] }],
     totals: ['vol', 'pal', 'weight', 'goods', 'deliv', 'vatSum', 'total', 'palSum', 'pay'],
     list: ['no', 'date', 'time', 'partner', 'order', 'car', 'vol', 'pal', 'total', 'state'], filters: ['state', 'partner', 'how'], sums: ['vol', 'pal', 'total'], base: ['return', 'palret', 'payin'], prints: ['waybill', 'act', 'ttn', 'passport', 'pass'],
   },
@@ -287,12 +287,12 @@ export const KINDS = {
   receipt: {
     type: 'doc', posts: 1, one: 'Поступление', many: 'Поступления и услуги', prefix: 'ПТ', icon: 'inbox',
     about: 'Приход сырья и материалов на склад, а также услуги и расходы: газ, электричество, ремонт, аренда, перевозка.',
-    fields: { date: d('Дата', { req: 1, def: 'today' }), partner: r('Поставщик', 'partner', { req: 1, span: 2, filter: { role: ['supplier', 'both', 'other'] } }), contract: r('Договор', 'contract', { dep: 'partner' }), purchase: r('По заказу', 'purchase'), wh: r('Склад', 'warehouse', { def: 'raw' }), inv: s('Документ поставщика (№, дата)'), due: d('Оплатить до'), vat: p('НДС, %', { def: 'vat', hint: '0 — поставщик без НДС' }), total: m('Всего', ro), vatSum: m('в том числе НДС', ro), note: tx('Комментарий', { span: 2 }) },
+    fields: { date: d('Дата', { req: 1, def: 'today' }), partner: r('Поставщик', 'partner', { req: 1, span: 2, filter: { role: ['supplier', 'both', 'other'] } }), contract: r('Договор', 'contract', { dep: 'partner' }), purchase: r('По заказу', 'purchase'), wh: r('Склад', 'warehouse', { def: 'raw' }), inv: s('Документ поставщика (№, дата)'), esf: s('ЭСФ поставщика (№, дата)'), due: d('Оплатить до'), vat: p('НДС, %', { def: 'vat', hint: '0 — поставщик без НДС' }), total: m('Всего', ro), vatSum: m('в том числе НДС', ro), note: tx('Комментарий', { span: 2 }) },
     tables: {
       lines: { label: 'Товары и сырьё', cols: { item: r('Номенклатура', 'item', { req: 1, filter: { type: ['material', 'pack', 'goods', 'spare'] }, w: 260 }), qty: n('Кол-во', { req: 1 }), unit: s('Ед.', ro), price: m('Цена с НДС'), sum: m('Сумма', { tot: 1 }) } },
       serv: { label: 'Услуги и расходы', cols: { article: r('Статья', 'article', { req: 1, filter: { dir: ['out', 'any'] }, w: 220 }), text: s('Что именно', { w: 220 }), sum: m('Сумма с НДС', { req: 1, tot: 1 }), add: b('В стоимость сырья', { hint: 'Например, доставка песка' }) } },
     },
-    form: [['partner', 'contract', 'purchase', 'date', 'inv', 'wh', 'due', 'vat', 'note']], totals: ['vatSum', 'total'],
+    form: [['partner', 'contract', 'purchase', 'date', 'inv', 'esf', 'wh', 'due', 'vat', 'note']], totals: ['vatSum', 'total'],
     list: ['no', 'date', 'partner', 'inv', 'total', 'due'], filters: ['partner'], sums: ['total'], base: ['payout'], prints: [],
   },
   transfer: {

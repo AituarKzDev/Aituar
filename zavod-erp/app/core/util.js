@@ -75,6 +75,10 @@ export const monthStart = s => monthOf(s) + '-01';
 export const addMonths = (m, n) => { const [y, k] = m.split('-').map(Number); const d = new Date(y, k - 1 + n, 1, 12); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
 export const monthDays = m => { const [y, k] = m.split('-').map(Number); return new Date(y, k, 0, 12).getDate(); };
 export const monthEnd = s => monthOf(s) + '-' + pad(monthDays(monthOf(s)));
+export const quarterStart = s => s.slice(0, 5) + pad(Math.floor((Number(s.slice(5, 7)) - 1) / 3) * 3 + 1) + '-01';
+export const quarterEnd = s => monthEnd(addMonths(monthOf(quarterStart(s)), 2));
+/** «4 квартал 2026» */
+export const fquarter = s => `${Math.floor((Number(s.slice(5, 7)) - 1) / 3) + 1} квартал ${s.slice(0, 4)}`;
 export const weekday = s => (toDate(s).getDay() + 6) % 7; // 0 — понедельник
 export const weekStart = s => addDays(s, -weekday(s));
 export const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];

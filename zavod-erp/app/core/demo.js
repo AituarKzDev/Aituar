@@ -288,5 +288,7 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
 
     docs.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.n - b.n);
     for (const { kind, at, raw: o } of docs) S(kind, { ...o, _at: at });
+    // прошлые месяцы закрыты, последний ждёт бухгалтера — чтобы был виден помощник закрытия месяца
+    const lock = addMonths(monthOf(T), -1) + '-01'; if (lock > S0) eng.patch('org', 'main', { lock }, { trusted: true });
   }, 'Демо-данные');
 }

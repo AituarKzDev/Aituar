@@ -1,9 +1,11 @@
 // Рабочие места: главная, воронка, план производства, отгрузка, снабжение, банк.
-import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, plural, monthStart, digits, orgKey, parseNum, parseDate } from './util.js';
+import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, plural, monthStart, monthEnd, addMonths, fmonth, digits, orgKey, parseNum, parseDate } from './util.js';
 import { STAGES } from './schema.js';
 import { needFor } from './rules.js';
 import { can, sees, canReport, isBoss } from './rights.js';
 import { remaining, nextService } from './service.js';
+import { closeSteps, lockMonth } from './close.js';
+import { runChecks } from './check.js';
 
 /** Для подписей на главной тиыны не нужны. */
 const about = x => money(Math.round(x));
@@ -74,6 +76,12 @@ export class Work {
       if (isBoss(user) && req.length) add('warn', `Согласовать платежи: ${req.length}`, about(sum(req, p => p.sum)), { list: 'payout', where: { state: ['req'] } });
       if (can(user, 'payout', 'p') && ok.length) add('warn', `Оплатить согласованные платежи: ${ok.length}`, about(sum(ok, p => p.sum)), { list: 'payout', where: { state: ['ok'] } });
     }
+    if (canReport(user, 'check') && sees(user, 'cost')) {
+      const bad = runChecks(e).filter(c => c.level === 'bad' && c.rows.length);
+      if (bad.length) add('bad', `Проверка учёта нашла ошибки: ${sum(bad, c => c.rows.length)}`, bad.map(c => c.title.toLowerCase()).join(', '), { report: 'check' });
+      const m = addMonths(t.slice(0, 7), -1), end = monthEnd(m + '-01'), lock = e.org?.lock;
+      if (Number(t.slice(8)) >= 5 && !(lock && lock > end) && (!e.openingDate() || e.openingDate() <= end) && L.entries.some(x => x.date <= end && x.date >= m + '-01')) add('warn', `Закрыть месяц: ${fmonth(m)}`, 'проверьте расходы и зарплату, затем закройте от правок', { work: 'close' });
+    }
     if (can(user, 'order') || can(user, 'output')) {
       const x = [], a = new Map(), b = new Map(), from = addDays(t, -13);
       for (let d = from; d <= t; d = addDays(d, 1)) x.push(d);
@@ -85,6 +93,10 @@ export class Work {
     todo.sort((p, q) => (rank[p.tone] ?? 2) - (rank[q.tone] ?? 2));
     return { date: t, tiles, todo: todo.slice(0, 40), more: Math.max(0, todo.length - 40), blocks };
   }
+
+  // ————— закрытие месяца —————
+  close(p, user) { return closeSteps(this.eng, p, user); }
+  lockmonth(p, user) { return lockMonth(this.eng, p, user); }
 
   // ————— воронка продаж: карточки по этапам —————
   funnel({ manager, mine } = {}, user) {

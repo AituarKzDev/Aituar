@@ -6,12 +6,12 @@ import { go, create, current } from './shell.js';
 import { saveTable } from './xlsx.js';
 import { KINDS, opt, titleOf } from '../core/schema.js';
 import { can, sees } from '../core/rights.js';
-import { today, addDays, monthStart, addMonths, monthEnd, weekStart, fdate, fmt, count, money, qty } from '../core/util.js';
+import { today, addDays, monthStart, addMonths, monthEnd, weekStart, quarterStart, quarterEnd, fdate, fmt, count, money, qty } from '../core/util.js';
 
-const PERIODS = [['all', 'За всё время'], ['today', 'Сегодня'], ['week', 'Эта неделя'], ['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['90', '90 дней'], ['year', 'Этот год'], ['own', 'Свой период…']];
+const PERIODS = [['all', 'За всё время'], ['today', 'Сегодня'], ['week', 'Эта неделя'], ['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['quarter', 'Этот квартал'], ['90', '90 дней'], ['year', 'Этот год'], ['own', 'Свой период…']];
 export function periodDates(id) {
   const t = today();
-  switch (id) { case 'today': return [t, t]; case 'yest': return [addDays(t, -1), addDays(t, -1)]; case 'week': return [weekStart(t), t]; case 'pweek': return [addDays(weekStart(t), -7), addDays(weekStart(t), -1)]; case 'month': return [monthStart(t), monthEnd(t)]; case 'prev': { const m = addMonths(t.slice(0, 7), -1); return [m + '-01', monthEnd(m + '-01')]; } case '30': return [addDays(t, -29), t]; case '90': return [addDays(t, -89), t]; case 'year': return [t.slice(0, 4) + '-01-01', t.slice(0, 4) + '-12-31']; default: return [null, null]; }
+  switch (id) { case 'today': return [t, t]; case 'yest': return [addDays(t, -1), addDays(t, -1)]; case 'week': return [weekStart(t), t]; case 'pweek': return [addDays(weekStart(t), -7), addDays(weekStart(t), -1)]; case 'month': return [monthStart(t), monthEnd(t)]; case 'prev': { const m = addMonths(t.slice(0, 7), -1); return [m + '-01', monthEnd(m + '-01')]; } case '30': return [addDays(t, -29), t]; case '90': return [addDays(t, -89), t]; case 'quarter': return [quarterStart(t), quarterEnd(t)]; case 'pquarter': { const q = addDays(quarterStart(t), -1); return [quarterStart(q), q]; } case 'year': return [t.slice(0, 4) + '-01-01', t.slice(0, 4) + '-12-31']; default: return [null, null]; }
 }
 export const col = (K, name) => name[0] === '@' ? { ...K.vcols[name.slice(1)], v: 1 } : K.fields[name];
 /** Значок состояния документа, как в 1С: проведён, записан, помечен на удаление. */

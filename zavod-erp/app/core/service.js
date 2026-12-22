@@ -99,7 +99,7 @@ const VCOL = {
   equipment: { next: (o, e) => nextService(o, e) },
   employee: { due: (o, e) => r2(-(e.memo('due', () => e.ledger.balBy('3350', 'employee')).get(o.id)?.v || 0)) },
   account: { bal: (o, e) => e.memo('money', () => { const m = e.ledger.balBy('1030', 'account'); for (const [k, v] of e.ledger.balBy('1010', 'account')) m.set(k, v); return m; }).get(o.id)?.v || 0 },
-  asset: { left: (o, e) => o.off ? 0 : r2(o.cost - (o.worn || 0) - e.ledger.ensure().assetWorn(o.id)) },
+  asset: { left: (o, e) => { const L = e.ledger.ensure(); return o.off && o.off <= today() ? 0 : r2((L.assetCost(o.id) || (o.cost || 0) - (o.worn || 0)) - L.assetWorn(o.id)); } },
   order: { ship: (o, e) => e.shipped(o.id).pct, paid: (o, e) => o.pay ? Math.min(100, Math.round((e.paid(o.partner).get(o.id) || 0) / Math.max(o.pay, e.shipped(o.id).sum) * 1000) / 10) : 0, left: (o, e) => ['work', 'approve'].includes(o.state) ? e.shipped(o.id).left : 0 },
   purchase: { got: (o, e) => { const need = sum(o.lines, x => x.qty); let got = 0; for (const r of e.linked('purchase', o.id, 'receipt')) if (r.posted) got += sum(r.lines, x => x.qty); return need ? Math.min(100, Math.round(got / need * 100)) : 0; } },
   plan: { fact: (o, e) => r3(sum(e.list('output', x => x.posted && x.date === o.date), x => x.vol)) },
@@ -482,8 +482,8 @@ const API = {
   },
   home(p, user) { return this.work.home(user); },
   work({ name, ...p }, user) {
-    const map = { funnel: 'deal', plan: 'plan', ship: 'shipment', supply: 'purchase', autoplan: 'plan', applyplan: 'plan', bankparse: 'payin', bankimport: 'payin', orderneeds: 'purchase', sale: 'order' };
-    if (!has(map, name)) fail('Нет такого рабочего места'); const W = map[name]; need(user, W, ['applyplan', 'orderneeds', 'sale'].includes(name) ? 'w' : name === 'bankimport' ? 'p' : 'r');
+    const map = { funnel: 'deal', plan: 'plan', ship: 'shipment', supply: 'purchase', autoplan: 'plan', applyplan: 'plan', bankparse: 'payin', bankimport: 'payin', orderneeds: 'purchase', sale: 'order', close: 'opening', lockmonth: 'opening' };
+    if (!has(map, name)) fail('Нет такого рабочего места'); const W = map[name]; need(user, W, ['applyplan', 'orderneeds', 'sale'].includes(name) ? 'w' : ['bankimport', 'close', 'lockmonth'].includes(name) ? 'p' : 'r');
     return this.work[name](p, user);
   },
   /** Свои поля в карточках: завод добавляет их сам, без программиста. */

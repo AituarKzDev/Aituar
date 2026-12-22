@@ -6,6 +6,7 @@ import { go, create, open } from './shell.js';
 import { tiles, block, val, pallets } from './blocks.js';
 import { askLost } from './form.js';
 import { printForm } from './print.js';
+import { closeView } from './close.js';
 import { readText, pickFile } from './xlsx.js';
 import { SOURCES } from '../core/schema.js';
 import { calc, defaults, listPrice, isM3 } from '../core/rules.js';
@@ -204,5 +205,5 @@ async function sale(tab) {
   reset(); put(tab.el, h('div.page.wide', h('div.bar', h('div', h('h1', 'Быстрая продажа'), h('p.hint', 'Клиент приехал сам: заказ, оплата и отгрузка оформятся одной кнопкой'))), h('div.sale', goods, cart))); re(); paint(); await load(); tab.refresh = () => { load().catch(() => {}); };
 }
 
-const VIEWS = { funnel, ship, plan, supply, bank, sale };
+const VIEWS = { funnel, ship, plan, supply, bank, sale, close: closeView };
 export const workView = tab => VIEWS[tab.name] ? VIEWS[tab.name](tab) : put(tab.el, empty('Такой страницы нет'));

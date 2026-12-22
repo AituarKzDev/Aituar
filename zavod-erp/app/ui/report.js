@@ -11,7 +11,7 @@ import { canReport } from '../core/rights.js';
 import { KINDS, opt } from '../core/schema.js';
 import { today, fdate } from '../core/util.js';
 
-const PER = [['week', 'Эта неделя'], ['pweek', 'Прошлая неделя'], ['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['30', '30 дней'], ['90', '90 дней'], ['year', 'Этот год'], ['all', 'Всё время'], ['own', 'Свой период…']];
+const PER = [['week', 'Эта неделя'], ['pweek', 'Прошлая неделя'], ['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['quarter', 'Этот квартал'], ['pquarter', 'Прошлый квартал'], ['30', '30 дней'], ['90', '90 дней'], ['year', 'Этот год'], ['all', 'Всё время'], ['own', 'Свой период…']];
 export async function reportView(tab) {
   const name = tab.name, R = REPORTS[name]; if (!R || !canReport(S.user, name)) return put(tab.el, empty('Нет доступа к этому отчёту'));
   let p = start(tab.opts?.params), seq = 0, last = null; const exact = ['recon', 'entries', 'tb', 'balance'].includes(name); const bar = h('div.filters'), out = h('div.report');

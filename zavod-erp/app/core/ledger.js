@@ -55,7 +55,7 @@ export class Ledger {
     for (const m of this.snaps.keys()) if (m <= from && (!start || m > start)) start = m;
     if (start) { this._restore(this.snaps.get(start)); for (const m of [...this.snaps.keys()]) if (m > start) this.snaps.delete(m); }
     else { const d = this.docE; this.reset(); d.clear(); }
-    const keys = [...months.keys()].sort();
+    const keys = [...months.keys()].filter(k => months.get(k).size).sort(); this.first = keys[0] || null;
     const cur = monthOf(t), last = keys.length ? (keys[keys.length - 1] > cur ? keys[keys.length - 1] : cur) : null;
     let m = start || keys[0] || null;
     for (; m && last && m <= last; m = addMonths(m, 1)) {
@@ -128,21 +128,30 @@ export class Ledger {
     return { mat, pack, conv: rc.conv || 0, total: mat + pack + (rc.conv || 0) };
   }
 
-  /** Закрытие месяца: износ и отклонения себестоимости. Для текущего месяца — только износ по сегодня. */
+  /** Закрытие месяца: основные средства, износ, зачёт НДС и отклонения себестоимости. В текущем месяце — износ по сегодня. */
   _closeMonth(m, date, full) {
     this.cur = { kind: 'close', id: m, date };
     const part = full ? 1 : Number(date.slice(8, 10)) / monthDays(m);
     const n = this.entries.length, op = this.eng.openingDate();
     const before = op && (m < monthOf(op) || (m === monthOf(op) && op.slice(8) > '01'));   // до начала учёта износ не считаем
-    for (const a of before ? [] : this.eng.all('asset')) {
-      if (a._del || !a.cost || !a.months || monthOf(a.start) >= m) continue;     // износ — со следующего месяца
-      const rest = r2(a.cost - (a.worn || 0) - this.assetWorn(a.id));
-      if (a.off && a.off <= date) {
-        if (monthOf(a.off) === m && full && rest > 0) this.add('7470', '2420', rest, { asset: a.id, text: 'Списание остатка стоимости' });
+    for (const a of this.eng.all('asset')) {
+      if (a._del || !a.cost || (a.off && op && a.off <= op)) continue;
+      const rest = () => r2(a.cost - this.assetWorn(a.id));
+      this._assetIn(a, m, date, op);
+      if (a.off && a.off <= date) {      // выбыло: остаток стоимости — в потери, сам объект уходит с учёта
+        if (monthOf(a.off) !== m || !this.assetCost(a.id)) continue;
+        if (rest() > 0) this.add('7470', '2420', rest(), { asset: a.id, text: 'Списание остатка стоимости' });
+        this.add('2420', '2410', a.cost, { asset: a.id, text: 'Выбытие' });
         continue;
       }
-      const v = Math.min(rest, r2(a.cost / a.months * part));
+      if (before || !a.months || monthOf(a.start) >= m) continue;     // износ — со следующего месяца
+      const v = Math.min(rest(), r2(a.cost / a.months * part));
       if (v > 0) this.add(deptAcc(a.dept), '2420', v, { asset: a.id, text: 'Износ' });
+    }
+    // Квартал закончился: НДС поставщиков уменьшает наш НДС к уплате
+    if (full && Number(m.slice(5)) % 3 === 0) {
+      const v = Math.min(-(this.bal.get('3130')?.[0] || 0), this.bal.get('1420')?.[0] || 0);
+      if (v > 0) this.add('3130', '1420', v, { text: `Зачёт НДС за ${Number(m.slice(5)) / 3} квартал` });
     }
     if (full) {
       let v = 0; for (const [k, x] of this.bal) if (k.startsWith('8110|')) v += x[0];
@@ -152,6 +161,15 @@ export class Ledger {
     if (this.entries.length > n) this.docE.set('close:' + m, [n, this.entries.length]);
   }
   assetWorn(id) { const x = this.bal.get('2420|' + id); return x ? -x[0] : 0; }
+  assetCost(id) { const x = this.bal.get('2410|' + id); return x ? x[0] : 0; }
+  /** Объект появляется в учёте: куплен — цена переходит с покупки на карточку; был до первого документа — это начальный остаток. */
+  _assetIn(a, m, date, op) {
+    const own = { asset: a.id, text: 'Ввод в работу' }, old = !op && m === this.first && monthOf(a.start) < m;
+    if (!old && !(monthOf(a.start) === m && a.start <= date && (!op || a.start > op))) return;
+    const from = old ? '5510' : '2410', w = Math.min(a.worn || 0, a.cost);
+    this.add('2410', from, r2(a.cost - w), own, { asset: null, text: 'Ввод в работу' });
+    if (w) this.add('2410', '2420', w, own);
+  }
 
   // ————— чтение —————
   entriesOf(kind, id) { this.ensure(); const r = this.docE.get(kind + ':' + id); return r ? this.entries.slice(r[0], r[1]) : []; }
@@ -229,7 +247,7 @@ const POST = {
     for (const x of o.staff || []) eq('3350', -(x.sum || 0), { employee: x.employee });
     for (const x of o.other || []) eq(x.acc, ACC[x.acc]?.side === 'a' ? x.sum || 0 : -(x.sum || 0), { partner: x.partner || null, article: null, text: x.text });
     // основные средства, введённые до начала учёта
-    if (o.date === eng.openingDate(true) && eng.isFirstOpening(o)) for (const a of eng.all('asset')) if (!a._del && a.start < o.date) {
+    if (o.date === eng.openingDate() && eng.isFirstOpening(o)) for (const a of eng.all('asset')) if (!a._del && a.start <= o.date && !(a.off && a.off <= o.date)) {
       L.add('2410', '5510', a.cost || 0, { asset: a.id }); if (a.worn) L.add('5510', '2420', a.worn, { asset: a.id });
     }
   },
