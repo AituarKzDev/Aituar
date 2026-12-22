@@ -60,6 +60,7 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
   });
   const admin = u => { if (u?.role !== 'admin') fail('Это может только администратор', { code: 'rights' }); return u; };
 
+  const sent = new Map();
   const API = {
     async state(p, u, req) { return { ready: ready(), local: isLocal(req), org: { name: eng.org?.name || '', short: eng.org?.short || '' }, demo: !!eng.org?.demo, user: u ? { id: u.id, name: u.name, role: u.role } : null, demoUsers: ready() && eng.org?.demo ? eng.list('user', x => DEMO_USERS.some(d => d[0] === x.id) && !x.off).map(x => ({ login: x.login, name: x.name, role: x.role })) : null, version: VERSION }; },
     async setup(p, u, req, res) {
@@ -76,7 +77,11 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
     },
     async login(p, u, req, res) { const r = await auth.login(p.login, String(p.password ?? ''), ipOf(req), req.headers['user-agent']); setCookie(res, r.token); store.log(r.user.id, 'login', 'Вход в программу'); return { ok: true }; },
     async logout(p, u, req, res) { auth.logout(cookie(req)); setCookie(res, null); return { ok: true }; },
-    async call(p, u) { return svc.call(p.m, p.p, u); },
+    /** k — ключ отправки: если ответ потерялся в сети и команда пришла второй раз, она не выполнится дважды. */
+    async call(p, u) {
+      const k = typeof p.k === 'string' && p.k.length < 60 ? u.id + ':' + p.k : null; if (k && sent.has(k)) return sent.get(k);
+      const r = svc.call(p.m, p.p, u); if (k) { sent.set(k, r); if (sent.size > 300) sent.delete(sent.keys().next().value); } return r;
+    },
     async password(p, u, req) { await auth.change(u, String(p.old ?? ''), p.password, cookie(req)); return { ok: true }; },
     async setpass(p, u) { admin(u); await auth.set(p.id, p.password, p.id !== u.id); store.log(u.id, 'password', 'Задан пароль: ' + eng.name('user', p.id)); return { ok: true }; },
     async backups(p, u) { admin(u); return { rows: store.backups(), dir: join(dataDir, 'backups'), copyTo: backupDir || null }; },

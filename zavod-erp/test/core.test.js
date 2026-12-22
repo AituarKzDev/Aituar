@@ -182,3 +182,15 @@ test('загрузка из Excel: клиенты и остатки', () => {
   const r = call('import', { target: 'partners', rows }); assert.equal(eng.list('partner').length, 1); assert.ok(r.created === 1);
   for (const t of call('importinfo', {}).kinds) assert.ok(t.cols.length);
 });
+
+test('быстрая продажа: заказ, деньги и отгрузка разом, а при нехватке — ничего', () => {
+  const p = plant(), { eng, call, add } = p; fill(p); add('batch', { lines: [{ item: 'it-b200', mas: 10 }] }); add('output', { lines: [{ item: 'it-b200', q1: 24 }] });
+  const n = () => ['partner', 'order', 'payin', 'shipment'].map(k => eng.list(k).length), was = n(), seq = { ...eng.seq }, sale = (x, who) => call('work', { name: 'sale', account: 'acc-bank', withPal: false, ...x }, who);
+  assert.throws(() => sale({ phone: '8 701 222 33 44', lines: [{ item: 'it-b200', qty: 99999 }], sum: 99999 * 43500, ship: true }), /[Нн]е хватает/);
+  assert.throws(() => sale({ phone: '8 701 222 33 44', lines: [{ item: 'it-b200', qty: 2.4 }], sum: 1000, ship: true }), /не хватает/);
+  assert.deepEqual(n(), was); assert.deepEqual(eng.seq, seq); balanced(eng);
+  const r = sale({ who: 'Ержан', phone: '8 701 222 33 44', lines: [{ item: 'it-b200', qty: 2.4 }], sum: 2.4 * 43500, ship: true, car: '123 ABC 01' });
+  assert.ok(r.shipment.posted); assert.equal(r.debt, 0); assert.deepEqual(n(), was.map(x => x + 1)); balanced(eng);
+  const again = sale({ phone: '+7 (701) 222-33-44', lines: [{ item: 'it-b200', qty: 1.2 }] }, 'sales'); assert.equal(again.partner.id, r.partner.id, 'тот же телефон — тот же клиент'); assert.equal(again.shipment.posted, false); assert.equal(again.payin, undefined);
+  assert.throws(() => sale({ lines: [{ item: 'it-b200', qty: 1.2 }], sum: 52200 }, 'sales'), e => e.code === 'rights');
+});

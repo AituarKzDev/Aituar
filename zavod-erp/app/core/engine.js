@@ -19,7 +19,7 @@ export class Engine {
     this.seq = {};             // счётчики номеров
     this.version = 1; this.cache = new Map();
     this.ledger = new Ledger(this);
-    this.bulk = false;
+    this.bulk = false; this.txn = null;
     this.onChange = null;
   }
 
@@ -68,8 +68,8 @@ export class Engine {
     this.data[kind].delete(id); this.version++;
   }
   /** Загрузка готовых объектов из базы. */
-  load(rows) {
-    for (const { kind, obj } of rows) if (this.data[kind]) this._put(kind, obj, null);
+  load(rows, over) {
+    for (const { kind, obj } of rows) if (this.data[kind]) this._put(kind, obj, over ? undefined : null);
     this.ledger.touch('0000-00-00');
   }
   nextNo(kind) { const n = (this.seq[kind] || 0) + 1; this.seq[kind] = n; return `${KINDS[kind].prefix}-${String(n).padStart(5, '0')}`; }
@@ -223,10 +223,21 @@ export class Engine {
           fail(mine.length ? `Не хватает товара. ${txt}.` : `Так склад уйдёт в минус в другом документе (${docTitle(list[0].kind, this.get(list[0].kind, list[0].id))}). ${txt}.`, { code: 'stock' });
         }
       }
-      this.store?.save([[kind, o]], this._audit(kind, o, prev, action, opts));
+      if (!this.txn) this.store?.save([[kind, o]], this._audit(kind, o, prev, action, opts));
     } catch (e) { undo(); throw e; }
-    this.onChange?.({ kind, id: o.id, action, by: opts.user?.id || null, title: docTitle(kind, o) });
+    const c = { kind, id: o.id, action, by: opts.user?.id || null, title: docTitle(kind, o) };
+    if (this.txn) this.txn.push({ o, undo, c, a: this._audit(kind, o, prev, action, opts) }); else this.onChange?.(c);
     return o;
+  }
+  /** Несколько записей как одно целое: либо сохранятся все, либо не останется ни одной. */
+  atomic(fn) {
+    if (this.txn) return fn();
+    const t = this.txn = [], seq = { ...this.seq }; let r;
+    try { r = fn(); this.store?.save(t.map(x => [x.c.kind, x.o]), t.map(x => x.a)); }
+    catch (e) { for (const x of t.reverse()) x.undo(); this.seq = seq; throw e; }
+    finally { this.txn = null; }
+    for (const x of t) this.onChange?.(x.c);
+    return r;
   }
   _ledgerCat(kind, o, prev) {
     const same = (...f) => prev && f.every(k => JSON.stringify(o[k]) === JSON.stringify(prev[k]));

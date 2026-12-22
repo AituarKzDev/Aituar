@@ -174,7 +174,7 @@ export class Work {
       const late = !s.posted && s.date < date && date === t;
       if (s.date !== date && !late) continue;
       const short = s.posted ? [] : s.lines.filter(l => e.get('item', l.item)?.type !== 'service' && L.qtyOn(l.item, s.wh) + 0.0005 < l.qty).map(l => e.name('item', l.item));
-      cols[s.state === 'deliv' ? 'done' : s.state].push({ id: s.id, no: s.no, date: s.date, time: s.time, partner: e.name('partner', s.partner), order: e.get('order', s.order)?.no || null, car: s.car || e.name('vehicle', s.vehicle) || '', driver: s.driver, dphone: s.dphone, vol: s.vol, pal: s.pal, total: s.pay, state: s.state, how: s.how, object: s.object, lines: s.lines.map(text), late, short, block: s.posted ? null : e.creditBlock(s.partner, s.contract, s.pay, s.order) });
+      cols[s.state === 'deliv' ? 'done' : s.state].push({ id: s.id, no: s.no, date: s.date, time: s.time, partner: e.name('partner', s.partner), order: e.get('order', s.order)?.no || null, car: s.car || e.name('vehicle', s.vehicle) || '', driver: s.driver, dphone: s.dphone, vol: s.vol, pal: s.pal, cap: e.get('vehicle', s.vehicle)?.pal || e.org?.minTruck || 28, total: s.pay, state: s.state, how: s.how, object: s.object, lines: s.lines.map(text), late, short, block: s.posted ? null : e.creditBlock(s.partner, s.contract, s.pay, s.order) });
     }
     for (const k of Object.keys(cols)) cols[k].sort((a, b) => cmp(a.date, b.date) || cmp(a.time, b.time) || cmp(a.no, b.no));
     const ready = [];
@@ -224,6 +224,29 @@ export class Work {
       made.push({ id: o.id, no: o.no, partner: e.name('partner', sup), total: o.total });
     }
     return { made };
+  }
+
+  // ————— быстрая продажа: клиент приехал сам, платит и сразу забирает —————
+  /** Заказ, оплата и отгрузка за один раз. Не хватит товара или денег — не останется ничего, половины продажи не бывает. */
+  sale({ partner, who, phone, lines, how, object, deliv, withPal, byList, account, sum: got, pay, ship, car, driver, note } = {}, user) {
+    const e = this.eng, t = today(), P = k => can(user, k, 'p'), take = pay !== false && Number(got) > 0;
+    if (take && !P('payin')) fail('Деньги принимает бухгалтерия — снимите галочку «Деньги получены»', { code: 'rights' });
+    if (ship && !P('shipment')) fail('Отгрузку закрывает склад — снимите галочку «Отгрузить сейчас»', { code: 'rights' });
+    return e.atomic(() => {
+      let p = partner;
+      if (!p) {
+        const nm = String(who || '').trim(), ph = String(phone || '').trim(), d = ph ? e.dupes({ phone: ph }).find(x => x.why === 'тот же телефон') : null;
+        const shop = !nm && !ph && e.list('partner', x => x.name === 'Розничный покупатель')[0];
+        p = d?.id || shop?.id || e.save('partner', { name: nm || (ph ? 'Покупатель ' + ph : 'Розничный покупатель'), form: 'fl', role: 'client', phone: ph || null, source: 'visit', terms: 'prepay' }, { user, force: true }).id;
+      }
+      let o = e.save('order', { partner: p, how: how === 'deliv' ? 'deliv' : 'self', object: object || null, deliv: deliv || 0, withPal: withPal !== false, byList: byList !== false, lines, ship: t, manager: user.id, note: note || null }, { user });
+      o = this.svc.act('order', o.id, 'start', {}, user);
+      if (o.state !== 'work' && (ship || take)) fail('Такую продажу согласует директор: цена ниже прайса или клиенту запрещена отгрузка. Оформите обычный заказ.');
+      const r = { order: { id: o.id, no: o.no }, total: o.pay, partner: { id: p, name: e.name('partner', p) } };
+      if (take) { const m = e.save('payin', { date: t, account, sum: got, partner: p, article: e.article('1210'), order: o.id, purpose: `Оплата по заказу ${o.no}` }, { user, post: true }); r.payin = { id: m.id, no: m.no }; }
+      if (o.state === 'work') { const s = this.svc.make('shipment', { base: { kind: 'order', id: o.id }, preset: { car: car || (ship ? 'самовывоз' : null), driver: driver || null } }, user), x = e.save('shipment', s, { user, post: !!ship }); r.shipment = { id: x.id, no: x.no, posted: x.posted }; }
+      r.debt = e.settle(p).net; return r;
+    });
   }
 
   // ————— банк: разбор выписки и создание платежей —————

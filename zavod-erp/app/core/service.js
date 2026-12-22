@@ -44,7 +44,7 @@ export class Service {
     return n;
   }
   pack(kind, o, user, extra) {
-    return { obj: this.mask(kind, o, user), names: this.names(kind, [o]), panel: o.rev ? this.panel(kind, o, user) : null, acts: actsFor(kind, o, user), can: { w: can(user, kind, 'w'), p: can(user, kind, 'p'), d: can(user, kind, 'd') }, ...extra };
+    return { obj: this.mask(kind, o, user), names: this.names(kind, [o]), panel: o.rev ? this.panel(kind, o, user) : null, acts: actsFor(kind, o, user), can: { w: can(user, kind, 'w'), p: can(user, kind, 'p'), d: can(user, kind, 'd') }, refill: Object.keys(REFILL[kind] || {}), ...extra };
   }
   vcol(kind, name, o) { return VCOL[kind]?.[name]?.(o, this.eng); }
   text(kind, o) {
@@ -60,6 +60,9 @@ export class Service {
     if (o.partner) { const p = this.eng.get('partner', o.partner); if (p) t += ' ' + this.text('partner', p); }
     return tokens.every(x => t.includes(x));
   }
+
+  /** Выполнить действие с документом из другой операции (права проверяет тот, кто зовёт). */
+  act(kind, id, name, args, user) { return ACT[kind][name](this.eng.get(kind, id), args || {}, this.eng, user, this); }
 
   /** Боковая панель карточки: самое важное вокруг документа. */
   panel(kind, o, user) { return PANEL[kind]?.(o, this.eng, user, this) || []; }
@@ -472,9 +475,21 @@ const API = {
   },
   home(p, user) { return this.work.home(user); },
   work({ name, ...p }, user) {
-    const map = { funnel: 'deal', plan: 'plan', ship: 'shipment', supply: 'purchase', autoplan: 'plan', applyplan: 'plan', bankparse: 'payin', bankimport: 'payin', orderneeds: 'purchase' };
-    if (!has(map, name)) fail('Нет такого рабочего места'); const W = map[name]; need(user, W, ['applyplan', 'orderneeds'].includes(name) ? 'w' : name === 'bankimport' ? 'p' : 'r');
+    const map = { funnel: 'deal', plan: 'plan', ship: 'shipment', supply: 'purchase', autoplan: 'plan', applyplan: 'plan', bankparse: 'payin', bankimport: 'payin', orderneeds: 'purchase', sale: 'order' };
+    if (!has(map, name)) fail('Нет такого рабочего места'); const W = map[name]; need(user, W, ['applyplan', 'orderneeds', 'sale'].includes(name) ? 'w' : name === 'bankimport' ? 'p' : 'r');
     return this.work[name](p, user);
+  },
+  /** Свои поля в карточках: завод добавляет их сам, без программиста. */
+  extra({ kind, fields }, user) {
+    if (!isBoss(user)) fail('Свои поля настраивает директор или администратор', { code: 'rights' }); need(user, kind); const org = this.eng.org, seen = new Set(), list = [];
+    if (!org || kind === 'org' || !Array.isArray(fields) || fields.length > 20) fail('Не больше 20 своих полей в одном разделе');
+    for (const x of fields) {
+      const label = String(x.label || '').replace(/\s+/g, ' ').trim().slice(0, 60), t = ['s', 'tx', 'n', 'm', 'd', 'b', 'e'].includes(x.t) ? x.t : 's', key = /^x_[a-z0-9]{4,20}$/.test(x.key || '') ? x.key : 'x_' + uid().replace(/[^a-z0-9]/g, '').slice(-12).padStart(6, '0');
+      if (!label) fail('У каждого поля должно быть название'); if (seen.has(norm(label)) || seen.has(key)) fail(`Поле «${label}» указано дважды`); seen.add(norm(label)); seen.add(key);
+      if (Object.values(KINDS[kind].fields).some(F => norm(F.label) === norm(label))) fail(`Поле «${label}» здесь уже есть`);
+      const f = { key, t, label, list: !!x.list }; if (t === 'e') { const o = [...new Set((x.opts || []).map(v => String(Array.isArray(v) ? v[1] : v).trim().slice(0, 60)).filter(Boolean))].slice(0, 50); if (o.length < 2) fail(`Поле «${label}»: перечислите хотя бы два варианта через запятую`); f.opts = o.map(v => [v, v]); } list.push(f);
+    }
+    this.eng.patch('org', 'main', { extra: { ...(org.extra || {}), [kind]: list } }, { user }); return { extra: this.eng.org.extra };
   },
   importinfo(p, user) { return { kinds: IMPORTS.filter(x => can(user, x.kind, 'w')) }; },
   import({ target, rows, dry }, user) { const t = IMPORTS.find(x => x.id === target); if (!t) fail('Неизвестный вид загрузки'); need(user, t.kind, 'w'); return importRows(this.eng, target, rows, { user, dry }); },
@@ -486,7 +501,7 @@ const SUB = {
   order: (o, e) => `${e.name('partner', o.partner)} · ${qty(o.vol)} м³ · ${optLabel(KINDS.order.fields.state, o.state)}`,
   shipment: (o, e) => `${e.name('partner', o.partner)} · ${qty(o.vol)} м³`, deal: (o, e) => `${e.name('partner', o.partner) || o.contact || ''} · ${optLabel(KINDS.deal.fields.stage, o.stage)}`,
   payin: (o, e) => `${e.name('partner', o.partner)} · ${money(o.sum)}`, payout: (o, e) => `${e.name('partner', o.partner) || e.name('employee', o.employee)} · ${money(o.sum)}`, purchase: (o, e) => e.name('partner', o.partner), receipt: (o, e) => `${e.name('partner', o.partner)} · ${money(o.total)}`,
-  contract: (o, e) => e.name('partner', o.partner), batch: o => `${qty(o.vol)} м³`, output: o => `${qty(o.vol)} м³`, load: (o, e) => e.name('equipment', o.eq), employee: o => o.post || '', vehicle: o => o.model || '', item: o => optLabel(KINDS.item.fields.type, o.type),
+  contract: (o, e) => e.name('partner', o.partner), batch: o => `${qty(o.vol)} м³`, output: o => `${qty(o.vol)} м³`, load: (o, e) => e.name('equipment', o.eq), employee: o => o.post || '', vehicle: o => o.model || '', item: (o, e) => { if (o.type === 'service') return 'Услуга' + (o.price ? ' · ' + money(o.price) : ''); const st = e.stockNow().get(o.id); return `${optLabel(KINDS.item.fields.type, o.type)} · свободно ${qty(st?.free || 0)} ${o.unit || ''}`; },
 };
 Service.prototype.entry = function (x) {
   const e = this.eng, an = (acc, a) => (ACC[acc].dims.length ? ACC[acc].dims : []).map(d => d === 'wh' ? e.name('warehouse', a.wh) : d === 'order' ? (a.order ? 'заказ ' + (e.get('order', a.order)?.no || '') : '') : d === 'contract' ? (a.contract ? 'дог. ' + e.name('contract', a.contract) : '') : d === 'item' ? (a.item === 'deliv' ? 'Доставка' : e.name('item', a.item)) : e.name(d, a[d])).filter(Boolean).join(', ') || a.text || '';

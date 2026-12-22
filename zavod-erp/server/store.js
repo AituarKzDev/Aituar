@@ -40,7 +40,7 @@ export class Store {
   save(list, a) {
     this.tx(() => {
       for (const [kind, o] of list) this.q.put.run(kind, o.id, JSON.stringify(o));
-      if (a) this.q.aud.run(a.at, a.user ?? null, a.action ?? null, a.kind ?? null, a.id ?? null, a.title ?? null, JSON.stringify(a.diff || []));
+      for (const x of [].concat(a || [])) this.q.aud.run(x.at, x.user ?? null, x.action ?? null, x.kind ?? null, x.id ?? null, x.title ?? null, JSON.stringify(x.diff || []));
     });
   }
   rows() { const r = []; for (const x of this.q.all.iterate()) r.push({ kind: x.kind, obj: Object.freeze(JSON.parse(x.json)) }); return r; }

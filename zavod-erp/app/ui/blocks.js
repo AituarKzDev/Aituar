@@ -1,0 +1,79 @@
+// Готовые блоки: показатели, таблицы, графики, боковые панели.
+import { h, icon, put, btn, chip, local } from './dom.js';
+import { open } from './shell.js';
+import { KINDS, opt } from '../core/schema.js';
+import { fmt, money, qty, short, fdate, fdt, rnd } from '../core/util.js';
+
+/** Значение по типу: m — деньги, n — количество, i — целое, p — проценты, d — дата. */
+export const val = (t, v, unit) => {
+  if (v == null || v === '') return '';
+  const s = t === 'm' ? money(v) : t === 'n' ? qty(v) : t === 'i' ? fmt(v) : t === 'p' ? fmt(v, 1) + '\u00a0%' : t === 'd' ? fdate(v) : t === 'dt' ? fdt(v) : String(v);
+  return unit ? s + '\u00a0' + unit : s;
+};
+const big = (t, v, unit) => t === 'm' ? short(v) : t === 'n' ? fmt(v, Math.abs(v) >= 1000 ? 0 : 1) + (unit ? '\u00a0' + unit : '') : val(t, v, unit);
+export const stateChip = ([kind, v]) => { const x = opt(KINDS[kind].fields[KINDS[kind].stateField], v); return x ? chip(x[1], x[2] || '') : null; };
+
+export function tiles(items, title) {
+  return h('section.tiles-wrap', title && h('h3', title), h('div.tiles', items.map(x => h(x.open ? 'button' : 'div', { type: x.open ? 'button' : null, class: 'tile ' + (x.tone || ''), title: x.t === 'm' ? money(x.v) : null, onclick: x.open ? () => open(x.open) : null },
+    h('span.t-label', x.label), h('span.t-val', big(x.t, x.v, x.unit)), x.pct != null && h('span.t-bar', h('i', { style: { width: Math.min(100, Math.max(0, x.pct)) + '%' } })), (x.sub || x.delta != null) && h('span.t-sub', x.delta != null && h('b', { class: x.delta >= 0 ? 'up' : 'dn' }, (x.delta >= 0 ? '▲ ' : '▼ ') + fmt(Math.abs(x.delta), 0) + ' % '), x.sub || 'к прошлому периоду'))))); }
+
+const NUMS = 'mnip';
+export function tableBlock(b, { max = 200 } = {}) {
+  let lim = max; const wrap = h('section.block');
+  const line = r => h('tr', { class: (r._bold ? 'bold ' : '') + (r._tone ? 'row-' + r._tone : '') + (r._open ? ' go' : ''), tabindex: r._open ? 0 : null, onclick: r._open ? () => { if (!String(getSelection())) open(r._open); } : null, onkeydown: r._open ? e => { if (e.key === 'Enter') open(r._open); } : null }, b.cols.map((c, i) => h('td', { class: (NUMS.includes(c.t) ? 'r ' : '') + (i === 0 ? 'key ' : '') + (r[c.name] == null || r[c.name] === '' || r[c.name] === 0 ? 'nil' : ''), data: { l: c.label } }, r[c.name] === 0 && NUMS.includes(c.t) ? '—' : Array.isArray(r[c.name]) ? stateChip(r[c.name]) : val(c.t, r[c.name]))));
+  const draw = () => put(wrap, b.title && h('h3', b.title), b.note && h('p.hint', b.note), !b.rows.length ? h('p.none', 'Нет данных за этот период') : h('div.scroll', h('table.grid' + (b.rows.some(r => r._open) ? '.click' : ''), h('thead', h('tr', b.cols.map(c => h('th', { class: NUMS.includes(c.t) ? 'r' : '' }, c.label)))), h('tbody', b.rows.slice(0, lim).map(line)), b.sums && b.rows.length > 1 && h('tfoot', h('tr', b.cols.map((c, i) => h('td', { class: NUMS.includes(c.t) ? 'r' : '', data: { l: c.label } }, b.sums[c.name] != null ? val(c.t, b.sums[c.name]) : i === 0 ? 'Итого' : '')))))), b.rows.length > lim && btn(`Показать все (${fmt(b.rows.length)})`, () => { lim = 5000; draw(); }));
+  draw(); return wrap;
+}
+export function block(b) { return b.type === 'kpi' ? tiles(b.items, b.title) : b.type === 'table' ? tableBlock(b) : b.type === 'chart' ? chart(b) : h('p.text', b.text); }
+
+/** Боковая панель карточки. */
+export function panelBlock(b) {
+  return h('section', { class: 'pan ' + (b.tone || '') }, h('header', h('h3', b.title), b.open && h('button.link', { type: 'button', onclick: () => open(b.open) }, b.openLabel || 'Открыть')),
+    b.rows && h('dl', b.rows.map(r => h('div', { class: r.tone ? 't-' + r.tone : '' }, h('dt', r.label), h('dd', val(r.t, r.v))))),
+    b.bars && b.bars.map(x => h('div.prog', h('div', h('span', x.label), h('b', fmt(x.pct, 0) + ' %')), h('span.t-bar', h('i', { style: { width: Math.min(100, x.pct) + '%' }, class: x.pct >= 100 ? 'ok' : '' })), x.text && h('small', x.text))),
+    b.links && h('ul', b.links.map(l => h('li', h('button', { type: 'button', onclick: () => open({ kind: l.kind, id: l.id }) }, h('span', l.text, l.sub && h('small', l.sub)), l.state && stateChip(l.state))))), b.note && h('p.hint', b.note));
+}
+
+// ————— графики —————
+const NS = 'http://www.w3.org/2000/svg';
+const sv = (t, a, ...k) => { const e = document.createElementNS(NS, t); for (const [x, v] of Object.entries(a || {})) if (v != null) e.setAttribute(x, v); e.append(...k.filter(Boolean)); return e; };
+const nice = v => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)), f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; };
+/** Столбик со скруглённым концом. up — растёт вверх от нуля. */
+const barPath = (x, y, w, hh, up) => { const r = Math.min(4, w / 2, hh); return hh < 0.5 ? '' : up ? `M${x} ${y + hh}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + hh}Z` : `M${x} ${y}V${y + hh - r}Q${x} ${y + hh} ${x + r} ${y + hh}H${x + w - r}Q${x + w} ${y + hh} ${x + w} ${y + hh - r}V${y}Z`; };
+let tip;
+export function chart(b) {
+  const box = h('div.plot'), tbl = h('div', { hidden: true }), sw = h('button.link', { type: 'button', onclick: () => { tbl.hidden = !tbl.hidden; box.hidden = !tbl.hidden; sw.textContent = tbl.hidden ? 'Цифрами' : 'Графиком'; if (!tbl.hidden) put(tbl, tableBlock({ cols: [{ name: 'x', label: '', t: 's' }, ...all.map((s, i) => ({ name: 's' + i, label: s.name, t: b.fmt || 'n' }))], rows: b.x.map((x, k) => ({ x, ...Object.fromEntries(all.map((s, i) => ['s' + i, s.data[k]])) })) })); } }, 'Цифрами');
+  const all = [...b.series, ...(b.ref ? [b.ref] : [])], color = (i, k) => b.tone ? `var(--s-${Array.isArray(b.tone) ? b.tone[k] : b.tone})` : `var(--c${i + 1})`;
+  const wrap = h('section.block.chart', h('header', h('h3', b.title), sw), all.length > 1 && h('div.legend', b.series.map((s, i) => h('span', h('i', { style: { background: color(i, 0) } }), s.name)), b.ref && h('span', h('i.dash'), b.ref.name)), box, tbl);
+  if (!b.x.length || !all.some(s => s.data.some(v => v))) { sw.remove(); put(box, h('p.none', 'Пока нечего показать')); return wrap; }
+  const kind = b.kind || (b.x.length > 40 ? 'line' : 'bars'), f = v => b.fmt === 'm' ? short(v, false) : fmt(v, Math.abs(v) < 10 ? 1 : 0), F = v => val(b.fmt || 'n', v);
+  const draw = () => {
+    const W = Math.round(box.clientWidth); if (W < 60) return; const n = b.x.length, H = W < 480 ? 200 : 230, stack = kind === 'stack';
+    let top = 0, low = 0; for (let k = 0; k < n; k++) { if (stack) top = Math.max(top, b.series.reduce((a, s) => a + Math.max(0, s.data[k] || 0), 0)); for (const s of stack ? (b.ref ? [b.ref] : []) : all) { top = Math.max(top, s.data[k] || 0); low = Math.min(low, s.data[k] || 0); } }
+    const step = nice((top - low) / 4 || 1), y1 = Math.ceil(top / step - 1e-9) * step || step, y0 = Math.floor(low / step + 1e-9) * step, ticks = []; for (let v = y0; v <= y1 + step / 2; v += step) ticks.push(rnd(v, 3));
+    const L = Math.max(...ticks.map(t => f(t).length)) * 6.6 + 12, R = 6, T = 8, B = 24, w = (W - L - R) / n, Y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0)), X = k => L + w * (k + 0.5);
+    const g = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': b.title });
+    for (const t of ticks) { g.append(sv('line', { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: Math.abs(t) < 1e-9 ? 'zero' : 'gridl' })); const tx = sv('text', { x: L - 8, y: Y(t) + 4, 'text-anchor': 'end' }); tx.textContent = f(t); g.append(tx); }
+    const every = Math.ceil(n * (Math.max(...b.x.map(x => String(x).length)) * 6.4 + 14) / (W - L - R));
+    b.x.forEach((x, k) => { if (k % every) return; const t = sv('text', { x: X(k), y: H - 6, 'text-anchor': 'middle' }); t.textContent = String(x); g.append(t); });
+    if (kind === 'line') b.series.forEach((s, i) => { g.append(sv('path', { d: s.data.map((v, k) => (k ? 'L' : 'M') + X(k).toFixed(1) + ' ' + Y(v || 0).toFixed(1)).join(''), class: 'ln', style: `stroke:${color(i, 0)}` })); });
+    else if (stack) b.x.forEach((_, k) => { let base = 0; const bw = Math.min(24, w * 0.66), live = b.series.map((s, i) => [i, s.data[k] || 0]).filter(x => x[1] > 0); live.forEach(([i, v], j) => { const a = Y(base + v), z = Y(base), last = j === live.length - 1, hh = Math.max(0, z - a - (last ? 0 : 2)); g.append(last ? sv('path', { d: barPath(X(k) - bw / 2, a, bw, hh, true), style: `fill:${color(i, k)}` }) : sv('rect', { x: X(k) - bw / 2, y: a + 2, width: bw, height: Math.max(0, hh), style: `fill:${color(i, k)}` })); base += v; }); });
+    else b.x.forEach((_, k) => { const m = b.series.length, bw = Math.max(1.5, Math.min(24, (w * 0.74 - 2 * (m - 1)) / m)), full = bw * m + 2 * (m - 1); b.series.forEach((s, i) => { const v = s.data[k] || 0; if (v) g.append(sv('path', { d: barPath(X(k) - full / 2 + i * (bw + 2), v > 0 ? Y(v) : Y(0), bw, Math.abs(Y(v) - Y(0)), v > 0), style: `fill:${color(i, k)}` })); }); });
+    if (b.ref) g.append(sv('path', { d: b.ref.data.map((v, k) => `M${(X(k) - w / 2 + 1).toFixed(1)} ${Y(v || 0).toFixed(1)}h${Math.max(1, w - 2).toFixed(1)}`).join(''), class: 'refl' }));
+    const cross = sv('line', { y1: T, y2: H - B, class: 'cross', visibility: 'hidden' }), hot = sv('g', {}); g.append(cross, hot);
+    if (kind === 'line') b.series.forEach((s, i) => hot.append(sv('circle', { r: 4.5, class: 'pt', style: `fill:${color(i, 0)}`, visibility: 'hidden' })));
+    const hover = e => {
+      const r = g.getBoundingClientRect(), k = Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - r.left) * W / r.width - L) / w))); cross.setAttribute('x1', X(k)); cross.setAttribute('x2', X(k)); cross.setAttribute('visibility', 'visible'); if (kind === 'line') [...hot.children].forEach((c, i) => { c.setAttribute('cx', X(k)); c.setAttribute('cy', Y(b.series[i].data[k] || 0)); c.setAttribute('visibility', 'visible'); });
+      tip ??= h('div.tip'); if (!tip.isConnected) document.body.append(tip); put(tip, h('b', String(b.x[k])), all.map((s, i) => h('div', h('i', { style: { background: i < b.series.length ? color(i, k) : 'var(--ink3)' } }), h('span', s.name), h('b', F(s.data[k] || 0))))); tip.hidden = false;
+      const tw = tip.offsetWidth, px = r.left + X(k) * r.width / W; tip.style.left = Math.max(8, Math.min(innerWidth - tw - 8, px + 14 + tw > innerWidth ? px - tw - 14 : px + 14)) + 'px'; tip.style.top = Math.max(8, r.top + 6) + 'px';
+    };
+    const leave = () => { if (tip) tip.hidden = true; cross.setAttribute('visibility', 'hidden'); for (const c of hot.children) c.setAttribute('visibility', 'hidden'); };
+    g.addEventListener('pointermove', hover); g.addEventListener('pointerdown', hover); g.addEventListener('pointerleave', leave); put(box, g);
+  };
+  let was = 0; new ResizeObserver(() => { const w = Math.round(box.clientWidth); if (w && w !== was) { was = w; draw(); } }).observe(box); return wrap;
+}
+
+/** Поддоны в кузове: каждый квадратик — один поддон. Сразу видно, полная ли машина. */
+export function pallets(n, cap) {
+  const full = Math.max(cap || 0, n), shown = Math.min(full, 60); return h('span.pallets', { role: 'img', 'aria-label': `Поддонов: ${n}${cap ? ' из ' + cap : ''}` }, Array.from({ length: shown }, (_, i) => h('i', { class: i < n ? (cap && i >= cap ? 'over' : 'on') : '' })));
+}

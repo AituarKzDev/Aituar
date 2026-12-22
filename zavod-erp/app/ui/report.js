@@ -1,0 +1,42 @@
+// Отчёты: условия сверху, показатели, графики и таблицы ниже. Клик по строке открывает документы, из которых сложилась цифра.
+import { h, icon, put, btn, empty, spinner, oops, closePop, later } from './dom.js';
+import { S, call, nameOf } from './api.js';
+import { pickPop } from './fields.js';
+import { block, val } from './blocks.js';
+import { printForm } from './print.js';
+import { makeXlsx, download } from './xlsx.js';
+import { periodDates } from './list.js';
+import { REPORTS } from '../core/reports.js';
+import { canReport } from '../core/rights.js';
+import { KINDS, opt } from '../core/schema.js';
+import { today } from '../core/util.js';
+
+const PER = [['week', 'Эта неделя'], ['pweek', 'Прошлая неделя'], ['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['30', '30 дней'], ['90', '90 дней'], ['year', 'Этот год'], ['all', 'Всё время'], ['own', 'Свой период…']];
+export async function reportView(tab) {
+  const name = tab.name, R = REPORTS[name]; if (!R || !canReport(S.user, name)) return put(tab.el, empty('Нет доступа к этому отчёту'));
+  let p = start(tab.opts?.params), seq = 0, last = null; const bar = h('div.filters'), out = h('div.report');
+  function start(x = {}) { const r = {}; for (const q of R.params) if (q.def) r[q.name] = q.def; return { ...r, ...x }; }
+  const set = (k, v) => { if (v == null || v === '') delete p[k]; else p[k] = v; if (k === 'partner') delete p.contract; draw(); load(); };
+  function draw() {
+    put(bar, R.params.map(q => {
+      if (q.t === 'period') { const own = !!(p.from && p.to), s = h('select.inp.mini', { 'aria-label': 'Период', onchange: () => { if (s.value === 'own') { const [a, b] = periodDates(p.period === 'all' ? 'year' : p.period || 'month'); p.from = a; p.to = b > today() ? today() : b; } else { delete p.from; delete p.to; p.period = s.value; } draw(); load(); } }, PER.map(([v, l]) => h('option', { value: v }, l))); s.value = own ? 'own' : p.period; return [s, own && ['from', 'to'].map(k => h('input.inp.mini.date', { type: 'date', value: p[k], 'aria-label': k === 'from' ? 'С даты' : 'По дату', onchange: e => e.target.value && set(k, e.target.value) }))]; }
+      if (q.t === 'e') { const s = h('select.inp.mini', { 'aria-label': q.label, onchange: () => set(q.name, s.value) }, !q.def && h('option', { value: '' }, q.label + ': всё'), q.opts.map(([v, l]) => h('option', { value: v }, l))); s.value = p[q.name] ?? ''; return s; }
+      const b = h('button', { type: 'button', class: 'pill' + (p[q.name] ? ' on' : q.req ? ' need' : ''), 'aria-haspopup': 'true', onclick: () => pickPop(b, { ...q, ref: q.ref }, v => set(q.name, v), { value: p[q.name], filter: q.dep ? { partner: p[q.dep] } : q.ref === 'partner' && name === 'suppliers' ? { role: ['supplier', 'both'] } : {} }) }, q.label + (p[q.name] ? ': ' + nameOf(q.ref, p[q.name]) : ''), icon('down')); return b;
+    }));
+  }
+  async function load() {
+    const my = ++seq; if (!last) put(out, spinner()); else out.classList.add('wait');
+    try {
+      if (p.partner && nameOf('partner', p.partner) === '…') { const c = await call('get', { kind: 'partner', id: p.partner }); S.names.set('partner:' + p.partner, c.obj.name); draw(); }
+      const r = await call('report', { name, params: p }); if (my !== seq) return; last = r; put(out, r.blocks.map(block)); pr.hidden = !r.print;
+    } catch (e) { if (my === seq) { last = null; put(out, empty(e.message)); } } finally { if (my === seq) out.classList.remove('wait'); }
+  }
+  async function excel() {
+    const T = (last?.blocks || []).filter(b => b.type === 'table' && b.rows.length); if (!T.length) return;
+    const cell = (c, v) => c.t === 'd' ? { d: v } : Array.isArray(v) ? opt(KINDS[v[0]].fields[KINDS[v[0]].stateField], v[1])?.[1] : v ?? '';
+    await download(`${R.title} ${today()}.xlsx`, await makeXlsx(T.map((b, i) => ({ name: b.title || 'Таблица ' + (i + 1), rows: [b.cols.map(c => c.label), ...b.rows.map(r => b.cols.map(c => r._bold ? { b: r[c.name] ?? '' } : cell(c, r[c.name]))), ...(b.sums ? [b.cols.map((c, i) => ({ b: b.sums[c.name] ?? (i === 0 ? 'Итого' : '') }))] : [])] })))).catch(oops);
+  }
+  const pr = btn('Печать', () => printForm(last.print.kind, { data: last.print.data }), { ic: 'print' }); pr.hidden = true;
+  put(tab.el, h('div.page.wide', h('div.bar', h('div', h('h1', R.title), h('p.hint', R.about)), h('div.grow'), pr, btn('Excel', excel, { ic: 'excel', title: 'Сохранить таблицы в Excel' })), bar, out));
+  tab.refresh = () => load(); tab.reopen = o => { if (o.params) { p = start(o.params); last = null; draw(); load(); } }; draw(); await load();
+}
