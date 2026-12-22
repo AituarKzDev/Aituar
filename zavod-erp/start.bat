@@ -1,7 +1,7 @@
 @echo off
 rem  Zapusk programmy. File is saved in code page 866 (Russian console) - do not convert it to UTF-8.
 chcp 866 >nul
-title ЗаводПульт ERP
+title STROY GOOD ERP
 cd /d "%~dp0"
 if not exist server.js goto unzip
 if exist runtime\node.exe goto run
@@ -39,7 +39,7 @@ goto stop
 
 :noaccess
 echo.
-echo   В эту папку нельзя записывать файлы. Перенесите программу, например, в C:\ZavodPult
+echo   В эту папку нельзя записывать файлы. Перенесите программу, например, в C:\StroyGood
 goto stop
 
 :nonet

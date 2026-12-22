@@ -7,14 +7,14 @@ import { formView } from './form.js';
 import { reportView } from './report.js';
 import { homeView, workView } from './work.js';
 import { adminView, startClean } from './admin.js';
-import { loginView, setupView, passView, changePass } from './auth.js';
+import { loginView, setupView, passView, changePass, frame } from './auth.js';
 import { ROLES } from '../core/rights.js';
 
 const host = $('#app');
 setViews({ home: homeView, l: listView, d: formView, n: formView, r: reportView, w: workView, s: adminView });
 
 async function start() {
-  let st; try { st = await T.raw('state'); } catch (e) { return put(host, h('div.auth', h('div.auth-box', h('h1', 'Программа не отвечает'), h('p', e.message), btn('Повторить', () => { put(host, spinner()); start(); }, { cls: 'main', ic: 'refresh' })))); }
+  let st; try { st = await T.raw('state'); } catch (e) { return put(host, frame(h('h1', 'Программа не отвечает'), h('p', e.message), h('div', btn('Повторить', () => { put(host, spinner()); start(); }, { cls: 'main', ic: 'refresh' })))); }
   if (!st.ready) return setupView(host, st, start); if (!st.user) return loginView(host, st, start);
   await boot(); if (S.info.mustPass) return passView(host, start);
   const again = async () => { T.stop(); unmount(); put(host, spinner()); await start(); }, demo = S.mode === 'demo';
@@ -26,6 +26,6 @@ async function start() {
   T.live(); if (demo && T.full) toast('В памяти браузера кончилось место: новые изменения не переживут обновление страницы', 'warn');
 }
 let out = false; on('auth', async () => { if (out) return; out = true; T.stop(); unmount(); await start(); toast('Сеанс закончился. Войдите ещё раз.', 'info'); out = false; });
-theme(); put(host, spinner()); const begun = start().catch(e => { console.error(e); put(host, h('div.auth', h('div.auth-box', h('h1', 'Не получилось запустить'), h('p', e.message), btn('Обновить страницу', () => location.reload(), { cls: 'main' })))); });
+theme(); put(host, spinner()); const begun = start().catch(e => { console.error(e); put(host, frame(h('h1', 'Не получилось запустить'), h('p', e.message), h('div', btn('Обновить страницу', () => location.reload(), { cls: 'main' })))); });
 // демо по ссылке: вышла новая версия — незаписанное возвращается на экран
 const hot = window.claude?.hot; hot?.snapshot?.(() => ({ drafts: drafts(), cur: current()?.route })); hot?.ready?.(d => begun.then(() => restore(d?.drafts, d?.cur)));

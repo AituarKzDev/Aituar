@@ -90,7 +90,7 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
     async copyto(p, u) {
       admin(u); if (backupDir) fail('Папка второй копии задана при запуске программы, поменяйте её там же');
       const dir = String(p.dir || '').trim().replace(/^"(.*)"$/, '$1'); if (!dir) { store.meta('copyTo', ''); store.meta('copyErr', ''); store.log(u.id, 'backup', 'Вторая копия выключена'); return { ok: true }; }
-      if (!isAbsolute(dir)) fail(process.platform === 'win32' ? 'Напишите путь целиком, например E:\\ZavodPult' : 'Напишите путь целиком, например /mnt/usb/zavod');
+      if (!isAbsolute(dir)) fail(process.platform === 'win32' ? 'Напишите путь целиком, например E:\\StroyGood' : 'Напишите путь целиком, например /mnt/usb/zavod');
       const real = d => { try { d = realpathSync.native(d); } catch { d = resolve(d); } return (process.platform === 'win32' ? d.toLowerCase() : d) + sep; };
       if (real(dir).startsWith(real(dataDir))) fail('Это папка самой программы. Нужен другой диск, флешка или другой компьютер.');
       const b = store.backup(nowISO().slice(11, 19).replace(/:/g, '')), why = store.second(b, dir); if (why) { store.meta('copyErr', ''); fail(`Не получилось записать в «${dir}»: ${why}`); }

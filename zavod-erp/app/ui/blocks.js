@@ -39,8 +39,8 @@ export function panelBlock(b) {
 const NS = 'http://www.w3.org/2000/svg';
 const sv = (t, a, ...k) => { const e = document.createElementNS(NS, t); for (const [x, v] of Object.entries(a || {})) if (v != null) e.setAttribute(x, v); e.append(...k.filter(Boolean)); return e; };
 const nice = v => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)), f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; };
-/** Столбик со скруглённым концом. up — растёт вверх от нуля. */
-const barPath = (x, y, w, hh, up) => { const r = Math.min(4, w / 2, hh); return hh < 0.5 ? '' : up ? `M${x} ${y + hh}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + hh}Z` : `M${x} ${y}V${y + hh - r}Q${x} ${y + hh} ${x + r} ${y + hh}H${x + w - r}Q${x + w} ${y + hh} ${x + w} ${y + hh - r}V${y}Z`; };
+/** Столбик-блок с чуть смягчённым концом. up — растёт вверх от нуля. */
+const barPath = (x, y, w, hh, up) => { const r = Math.min(1, w / 2, hh); return hh < 0.5 ? '' : up ? `M${x} ${y + hh}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + hh}Z` : `M${x} ${y}V${y + hh - r}Q${x} ${y + hh} ${x + r} ${y + hh}H${x + w - r}Q${x + w} ${y + hh} ${x + w} ${y + hh - r}V${y}Z`; };
 let tip;
 export function chart(b) {
   const box = h('div.plot'), tbl = h('div', { hidden: true }), sw = h('button.link', { type: 'button', onclick: () => { tbl.hidden = !tbl.hidden; box.hidden = !tbl.hidden; sw.textContent = tbl.hidden ? 'Цифрами' : 'Графиком'; if (!tbl.hidden) put(tbl, tableBlock({ cols: [{ name: 'x', label: '', t: 's' }, ...all.map((s, i) => ({ name: 's' + i, label: s.name, t: b.fmt || 'n' }))], rows: b.x.map((x, k) => ({ x, ...Object.fromEntries(all.map((s, i) => ['s' + i, s.data[k]])) })) })); } }, 'Цифрами');

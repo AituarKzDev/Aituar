@@ -1,4 +1,5 @@
 // Кирпичики интерфейса: элементы, значки, окна, меню, сообщения.
+import { mark } from './brand.js';
 
 /** h('div.card', {onclick}, 'текст', узел, [ещё]) — создать элемент. Текст всегда вставляется как текст, не как разметка. */
 export function h(sel, props, ...kids) {
@@ -84,8 +85,8 @@ export function icon(name, cls = '') {
 }
 export const btn = (label, onclick, { ic, cls = '', title, ...p } = {}) => h('button', { type: 'button', class: 'btn ' + cls, onclick, title: title || (label ? null : ''), 'aria-label': label ? null : title, ...p }, ic && icon(ic), label && h('span', label));
 export const chip = (label, tone = '') => h('span', { class: 'chip ' + (tone || '') }, label);
-export const empty = (text, ...more) => h('div.empty', h('p', text), more);
-export const spinner = () => h('div.spin', { role: 'status', 'aria-label': 'Загружаю' }, h('i'), h('i'), h('i'));
+export const empty = (text, ...more) => h('div.empty', mark('pale'), h('p', text), more);
+export const spinner = () => h('div.spin', { role: 'status', 'aria-label': 'Загружаю' }, mark());
 
 // ————— сообщения внизу экрана —————
 let tray;

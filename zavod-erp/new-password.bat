@@ -1,7 +1,7 @@
 @echo off
 rem  Novyj parol, esli zabyli. File is saved in code page 866 - do not convert it to UTF-8.
 chcp 866 >nul
-title ЗаводПульт ERP - новый пароль
+title STROY GOOD ERP - новый пароль
 cd /d "%~dp0"
 if not exist runtime\node.exe goto first
 echo.

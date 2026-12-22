@@ -8,6 +8,7 @@ import { readTable, csv, pickFile, saveTable } from './xlsx.js';
 import { KINDS } from '../core/schema.js';
 import { can } from '../core/rights.js';
 import { norm, fmt, count, fdt, fdate, parseDate, plural } from '../core/util.js';
+import { APP } from './brand.js';
 
 const page = (tab, title, sub, tools, ...body) => put(tab.el, h('div.page', h('div.bar', h('div', h('h1', title), sub && h('p.hint', sub)), h('div.grow'), tools), body));
 
@@ -67,7 +68,7 @@ async function logView(tab) {
 // ————— резервные копии —————
 async function backupView(tab) {
   const out = h('div.wp'), size = n => n > 1048576 ? fmt(n / 1048576, 1) + ' МБ' : fmt(n / 1024) + ' КБ';
-  const load = async () => { const r = await T.raw('backups'), dir = h('input.inp', { type: 'text', value: r.copyTo || '', placeholder: r.win ? 'E:\\ZavodPult' : '/mnt/usb/zavod', spellcheck: 'false', autocapitalize: 'off' }); put(out, h('section.block', h('p', 'Копия базы делается сама каждый день при работе программы. Хранятся последние 30 дней и по одной копии за каждый прошлый месяц.'), h('dl.kv', h('div', h('dt', 'Папка с копиями'), h('dd', r.dir)), h('div', h('dt', 'Вторая копия'), h('dd', r.copyTo ? [r.copyTo, r.copyErr ? h('span.t-bad', ` — не записана: ${r.copyErr}. Проверьте, что диск или флешка на месте.`) : r.copyAt && ` — последняя ${fdt(r.copyAt)}`] : h('span.t-warn', 'не настроена: если сломается диск компьютера, пропадут и база, и копии.')))), !r.fixed && h('div.row.low', field('Папка для второй копии: флешка, другой диск или другой компьютер', dir), btn('Сохранить', async () => { try { const z = await T.raw('copyto', { dir: dir.value }); toast(!dir.value.trim() ? 'Вторая копия выключена' : z.same ? 'Записано, но это тот же диск. Надёжнее флешка или другой компьютер.' : 'Готово, первая копия уже там', z.same ? 'warn' : undefined); emit('change', { kind: 'backup' }); load(); } catch (e) { oops(e); } }))), r.rows.length ? h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Когда'), h('th.r', 'Размер'), h('th'))), h('tbody', r.rows.map(x => h('tr', h('td.key', fdt(x.at)), h('td.r', { data: { l: 'Размер' } }, size(x.size)), h('td', { data: { l: '' } }, h('a', { href: 'api/backup/' + x.name, download: x.name }, 'Скачать'))))))) : h('p.none', 'Копий ещё нет')); };
+  const load = async () => { const r = await T.raw('backups'), dir = h('input.inp', { type: 'text', value: r.copyTo || '', placeholder: r.win ? 'E:\\StroyGood' : '/mnt/usb/zavod', spellcheck: 'false', autocapitalize: 'off' }); put(out, h('section.block', h('p', 'Копия базы делается сама каждый день при работе программы. Хранятся последние 30 дней и по одной копии за каждый прошлый месяц.'), h('dl.kv', h('div', h('dt', 'Папка с копиями'), h('dd', r.dir)), h('div', h('dt', 'Вторая копия'), h('dd', r.copyTo ? [r.copyTo, r.copyErr ? h('span.t-bad', ` — не записана: ${r.copyErr}. Проверьте, что диск или флешка на месте.`) : r.copyAt && ` — последняя ${fdt(r.copyAt)}`] : h('span.t-warn', 'не настроена: если сломается диск компьютера, пропадут и база, и копии.')))), !r.fixed && h('div.row.low', field('Папка для второй копии: флешка, другой диск или другой компьютер', dir), btn('Сохранить', async () => { try { const z = await T.raw('copyto', { dir: dir.value }); toast(!dir.value.trim() ? 'Вторая копия выключена' : z.same ? 'Записано, но это тот же диск. Надёжнее флешка или другой компьютер.' : 'Готово, первая копия уже там', z.same ? 'warn' : undefined); emit('change', { kind: 'backup' }); load(); } catch (e) { oops(e); } }))), r.rows.length ? h('div.scroll', h('table.grid', h('thead', h('tr', h('th', 'Когда'), h('th.r', 'Размер'), h('th'))), h('tbody', r.rows.map(x => h('tr', h('td.key', fdt(x.at)), h('td.r', { data: { l: 'Размер' } }, size(x.size)), h('td', { data: { l: '' } }, h('a', { href: 'api/backup/' + x.name, download: x.name }, 'Скачать'))))))) : h('p.none', 'Копий ещё нет')); };
   page(tab, 'Резервные копии', '', btn('Сделать копию сейчас', async () => { try { const r = await T.raw('backup'); r.warn ? toast('Копия готова, но вторая не записана: ' + r.warn, 'warn') : toast('Копия готова'); load(); } catch (e) { oops(e); } }, { ic: 'db', cls: 'main' }), out); await load();
 }
 
@@ -81,7 +82,7 @@ const HELP = [
   ['Клавиши и приёмы', ['Ctrl + K — поиск по всей программе: клиент, номер, БИН, телефон, раздел.', 'Ctrl + S — записать, Ctrl + Enter — провести, Alt + W — закрыть вкладку.', 'В таблицах Enter переходит к следующей ячейке и добавляет строку. Строки можно вставлять прямо из Excel.', 'В числах работает калькулятор: впишите 28*1,2.', 'Ошиблись — откройте проведённый документ, исправьте и сохраните: учёт пересчитается, а прежние значения останутся в истории.'], null],
 ];
 function helpView(tab) {
-  page(tab, 'Как пользоваться', 'Коротко о главном. Подробности — в файле «Инструкция» рядом с программой.', null, h('div.help', HELP.filter(x => !x[2] || can(S.user, x[2])).map(([t, l], i) => h('details', { open: i === 0 }, h('summary', icon('down'), h('h3', t)), h('ol', l.map(x => h('li', x))))), h('p.hint', `ЗаводПульт ERP, версия ${S.info.version || ''}`)));
+  page(tab, 'Как пользоваться', 'Коротко о главном. Подробности — в файле «Инструкция» рядом с программой.', null, h('div.help', HELP.filter(x => !x[2] || can(S.user, x[2])).map(([t, l], i) => h('details', { open: i === 0 }, h('summary', icon('down'), h('h3', t)), h('ol', l.map(x => h('li', x))))), h('p.hint', `${APP}, версия ${S.info.version || ''}`)));
 }
 
 const VIEWS = { import: importView, fields: fieldsView, log: logView, backup: backupView, help: helpView };
@@ -89,6 +90,6 @@ export const adminView = tab => VIEWS[tab.name] ? VIEWS[tab.name](tab) : put(tab
 
 /** Закончили знакомство с примером: убрать вымышленные данные и начать свой завод. */
 export async function startClean() {
-  const nm = h('input.inp', { type: 'text', placeholder: 'ТОО «Название»' }), w = h('input.inp', { type: 'text', placeholder: 'начать чисто' });
+  const nm = h('input.inp', { type: 'text', value: 'ТОО «Stroygood»' }), w = h('input.inp', { type: 'text', placeholder: 'начать чисто' });
   return dialog({ title: 'Начать свой завод', body: [h('p', 'Все вымышленные клиенты, документы и пользователи удалятся. Останется ваш вход, примерный прайс и рецептура. Перед этим программа сделает резервную копию.'), field('Название завода', nm, { wide: 1 }), field('Для подтверждения напишите: начать чисто', w, { wide: 1 })], buttons: [{ label: 'Отмена' }, { label: 'Удалить пример и начать', danger: true, run: async () => { await T.raw('reset', { name: nm.value, confirm: w.value }); forget(); location.hash = ''; location.reload(); } }] });
 }

@@ -1,5 +1,6 @@
 // Начальное наполнение: без этого программа не может работать. Создаётся при первом запуске.
 // Продукция и цены — пример для завода автоклавного газоблока D500; всё правится в справочниках.
+// Реквизиты в OWN — открытые данные завода с его сайта; они подставляются при чистом старте и печатаются в документах.
 import { today } from './util.js';
 
 /** Статьи: [код, название, направление, раздел движения денег, счёт учёта]. Порядок важен: первая статья счёта — основная. */
@@ -45,6 +46,9 @@ export const MATERIALS = [
 export const BLOCKS = [['b100', 100, 64, 1.2], ['b200', 200, 32, 1.2], ['b250', 250, 24, 1.125]];
 export const PRICES = { p0: 43500, p1: 43100, p2: 42600, p3: 42300, second: 32000, glue: 2300, unload: 15000 };
 
+/** Реквизиты завода для чистого старта (в примере с вымышленным заводом не используются). */
+export const OWN = { name: 'ТОО «Stroygood»', short: 'STROY GOOD', bin: '151140014540', address: 'г. Астана, район Байконыр, ул. С 346, здание 4', phone: '+77710559806', cert: 'KZ.7500551.01.01.51420', certTill: '2026-10-30', gost: 'ГОСТ 31360-2007' };
+
 export function seedBase(eng, { name = 'Завод газоблока', user = null, demo = false, date = today() } = {}) {
   const S = (kind, raw) => eng.save(kind, raw, { trusted: true, user });
   const run = () => {
@@ -64,7 +68,8 @@ export function seedBase(eng, { name = 'Завод газоблока', user = n
     S('equipment', { id: 'eq-ak2', name: 'Автоклав № 2', type: 'autoclave', mas: 12, hours: 11.5, state: 'ok', every: 30 });
     const block = p => BLOCKS.map(([id]) => ({ item: 'it-' + id, p0: p.p0, p1: p.p1, p2: p.p2, p3: p.p3 }));
     S('price', { id: 'price-1', date, m1: 25, m2: 50, m3: 100, note: 'Цены за 1 м³ с НДС при самовывозе', lines: [...block(PRICES), { item: 'it-b2', p0: PRICES.second }, { item: 'it-glue', p0: PRICES.glue }, { item: 'it-unload', p0: PRICES.unload }] });
-    S('org', { name, short: name, vat: true, kbe: '17', acc: 'acc-bank', fg: 'wh-fg', raw: 'wh-raw', pal: 'it-pallet', palPrice: 2600, mas: 3, loads: 2, workdays: '6', m3Price: 1800, minTruck: 28, disc: 0, quoteDays: 5, tax: 0, gost: 'ГОСТ 31360-2007', quoteNote: 'Цены указаны с НДС. Поддоны — возвратная тара: залог возвращается при возврате поддонов.', demo: !!demo });
+    const own = !demo && /stroy\s*good/i.test(name) ? { ...OWN, name } : {};
+    S('org', { name, short: name, vat: true, kbe: '17', acc: 'acc-bank', fg: 'wh-fg', raw: 'wh-raw', pal: 'it-pallet', palPrice: 2600, mas: 3, loads: 2, workdays: '6', m3Price: 1800, minTruck: 28, disc: 0, quoteDays: 5, tax: 0, gost: 'ГОСТ 31360-2007', quoteNote: 'Цены указаны с НДС. Поддоны — возвратная тара: залог возвращается при возврате поддонов.', ...own, demo: !!demo });
   };
   if (eng.bulk) run(); else eng.batch(run, 'Начальная настройка', user);
 }

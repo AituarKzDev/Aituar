@@ -23,7 +23,7 @@ const here = dirname(fileURLToPath(import.meta.url)), arg = process.argv.slice(2
 const opt = (name, def) => { const i = arg.indexOf('--' + name); return i >= 0 ? arg[i + 1] : def; };
 const win = process.platform === 'win32', stopWith = msg => { console.error(`\n  ${msg}\n`); process.exit(1); };
 const dataDir = resolve(opt('data', join(here, 'data')));
-try { mkdirSync(dataDir, { recursive: true }); } catch (e) { stopWith(`Нет доступа к папке ${dataDir} (${e.code}). Перенесите программу туда, где можно сохранять файлы, например в C:\\ZavodPult.`); }
+try { mkdirSync(dataDir, { recursive: true }); } catch (e) { stopWith(`Нет доступа к папке ${dataDir} (${e.code}). Перенесите программу туда, где можно сохранять файлы, например в C:\\StroyGood.`); }
 let conf = {}; if (existsSync(join(dataDir, 'config.json'))) try { conf = JSON.parse(readFileSync(join(dataDir, 'config.json'), 'utf8').replace(/^\uFEFF/, '')); } catch (e) { stopWith(`В файле ${join(dataDir, 'config.json')} ошибка: ${e.message}`); }
 const port = Number(opt('port', conf.port ?? process.env.PORT ?? 8080)), host = opt('host', conf.host ?? '0.0.0.0'), backupDir = opt('backup', conf.backup ?? null);
 const cert = opt('cert', conf.cert), key = opt('key', conf.key), scheme = cert && key ? 'https' : 'http';
@@ -60,7 +60,7 @@ const daily = () => { try { const b = store.daily(app.copyTo()); if (b?.warn) ap
 app.server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `\n  Порт ${port} занят другой программой. Создайте в папке ${dataDir} файл config.json с одной строкой {"port": 8081} и запустите снова.\n` : e); store.close(); process.exit(1); });
 app.server.listen(port, host, () => {
   const p = app.server.address().port, s = scheme, ips = Object.values(networkInterfaces()).flat().filter(x => x.family === 'IPv4' && !x.internal).map(x => x.address);
-  console.log(`\n  ЗаводПульт ERP ${VERSION} работает.\n\n  На этом компьютере:   ${s}://localhost:${p}`);
+  console.log(`\n  STROY GOOD ERP ${VERSION} работает.\n\n  На этом компьютере:   ${s}://localhost:${p}`);
   if (host === '0.0.0.0') for (const ip of ips) console.log(`  С других в сети:      ${s}://${ip}:${p}`);
   if (!app.ready()) console.log(`\n  Первый запуск: откройте адрес и создайте администратора.\n  Код, если настраиваете с другого компьютера: ${app.setupCode}`);
   console.log(`\n  База и копии:         ${dataDir}\n  Чтобы остановить — закройте это окно или нажмите Ctrl+C.\n`);

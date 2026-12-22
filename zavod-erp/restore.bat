@@ -1,7 +1,7 @@
 @echo off
 rem  Vosstanovlenie bazy iz kopii. File is saved in code page 866 - do not convert it to UTF-8.
 chcp 866 >nul
-title ЗаводПульт ERP - восстановление из копии
+title STROY GOOD ERP - восстановление из копии
 set "COPY=%~f1"
 cd /d "%~dp0"
 if "%~1"=="" goto how
