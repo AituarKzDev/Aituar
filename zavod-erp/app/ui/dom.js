@@ -16,7 +16,9 @@ export function h(sel, props, ...kids) {
   }
   return add(el, kids);
 }
-export function add(el, kids) { for (const x of [].concat(kids).flat(9)) if (x != null && x !== false && x !== '') el.append(x.nodeType ? x : String(x)); return el; }
+/** Число и единица не должны разрываться переносом строки. */
+const glue = s => s.replace(/(\d) (?=(м³|₸|шт|т|кг|м|л|%|подд\.|масс\.|меш\.|усл\.|млн|тыс\.|дн\.)(?![а-яё]))/gi, '$1\u00a0');
+export function add(el, kids) { for (const x of [].concat(kids).flat(9)) if (x != null && x !== false && x !== '') el.append(x.nodeType ? x : glue(String(x))); return el; }
 export const put = (el, ...kids) => { el.replaceChildren(); return add(el, kids); };
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];

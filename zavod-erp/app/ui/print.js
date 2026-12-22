@@ -4,6 +4,7 @@ import { S, call, nameOf } from './api.js';
 import { KINDS, opt, optLabel, HOW, SHIFTS } from '../core/schema.js';
 import { recipeOf, needFor, isM3 } from '../core/rules.js';
 import { ctx } from './api.js';
+import { chart, val } from './blocks.js';
 import { fdate, fdateLong, fmt, money, qty, moneyWords, qtyWords, sum, r2, r3, phone, today, addDays, plural, fmonth } from '../core/util.js';
 
 export const PRINTS = { quote: 'Коммерческое предложение', pricelist: 'Прайс-лист', invoice: 'Счёт на оплату', contractdoc: 'Договор поставки', waybill: 'Накладная (форма З-2)', ttn: 'Товарно-транспортная накладная', passport: 'Паспорт качества', pass: 'Пропуск на выезд', purchasedoc: 'Заказ поставщику', inventorydoc: 'Инвентаризационная опись', shifttask: 'Сменное задание', payoutdoc: 'Заявка на платёж', payroll: 'Расчётная ведомость', recon: 'Акт сверки' };
@@ -16,7 +17,7 @@ const it = id => ctx.get('item', id), line = () => h('span.ln');
 const sign = (role, name) => h('div.sg', h('span', role), h('span.ln'), h('span', '/ ' + (name || '                         ') + ' /'));
 const T = (heads, rows, foot) => h('table.p', h('thead', h('tr', heads.map(x => h('th', x)))), h('tbody', rows.map(r => h('tr', r.map(c => c && c.n !== undefined ? h('td.r', c.n) : h('td', c ?? ''))))), foot && h('tfoot', foot.map(r => h('tr', r.map(c => c && c.span ? h('td', { colspan: c.span, class: 'r' }, c.t) : c && c.n !== undefined ? h('td.r', c.n) : h('td', c ?? ''))))));
 const goods = (o, { pal = true } = {}) => {
-  const rows = o.lines.map((l, i) => [i + 1, it(l.item)?.name || nameOf('item', l.item), it(l.item)?.unit || '', { n: qty(l.qty) }, ...(pal ? [{ n: l.pal || '' }] : []), { n: m2(l.price) }, { n: m2(l.sum) }]); if (o.deliv) rows.push([rows.length + 1, 'Доставка' + (o.object ? ': ' + o.object : ''), 'услуга', { n: 1 }, ...(pal ? [''] : []), { n: m2(o.deliv) }, { n: m2(o.deliv) }]);
+  const rows = o.lines.map((l, i) => [i + 1, it(l.item)?.name || nameOf('item', l.item), it(l.item)?.unit || '', { n: qty(l.qty) }, ...(pal ? [{ n: l.pal || '' }] : []), { n: m2(l.price) }, { n: m2(l.sum) }]); if (o.deliv) rows.push([rows.length + 1, 'Доставка' + (o.object ? ': ' + o.object : ''), 'усл.', { n: 1 }, ...(pal ? [''] : []), { n: m2(o.deliv) }, { n: m2(o.deliv) }]);
   const s = pal ? 6 : 5, foot = [[{ span: s, t: 'Итого:' }, { n: m2(o.total) }]]; if (o.vat) foot.push([{ span: s, t: `в том числе НДС ${fmt(o.vat)} %:` }, { n: m2(o.vatSum) }]); if (o.palSum) foot.push([{ span: s, t: `Залог за поддоны (${o.pal} шт × ${fmt(o.palPrice)} ₸), возвращается:` }, { n: m2(o.palSum) }], [{ span: s, t: 'Всего к оплате:' }, { n: m2(o.pay) }]);
   return T(['№', 'Наименование', 'Ед.', 'Кол-во', ...(pal ? ['Поддонов'] : []), 'Цена, ₸', 'Сумма, ₸'], rows, foot);
 };
@@ -51,7 +52,7 @@ const FORMS = {
   },
   waybill({ o, p, k }) {
     const rows = o.lines.map((l, i) => { const x = it(l.item), v = o.vat ? r2(l.sum * o.vat / (100 + o.vat)) : 0; return [i + 1, x?.name, x?.sku || '', x?.unit, { n: qty(l.qty) }, { n: qty(l.qty) }, { n: m2(l.price) }, { n: m2(l.sum) }, { n: m2(v) }]; }), n = sum(o.lines, l => l.qty);
-    if (o.deliv) rows.push([rows.length + 1, 'Доставка', '', 'услуга', { n: 1 }, { n: 1 }, { n: m2(o.deliv) }, { n: m2(o.deliv) }, { n: m2(o.vat ? r2(o.deliv * o.vat / (100 + o.vat)) : 0) }]);
+    if (o.deliv) rows.push([rows.length + 1, 'Доставка', '', 'усл.', { n: 1 }, { n: 1 }, { n: m2(o.deliv) }, { n: m2(o.deliv) }, { n: m2(o.vat ? r2(o.deliv * o.vat / (100 + o.vat)) : 0) }]);
     return [h('div.p-two', h('span'), h('span.p-small.r', 'Приложение 26 к приказу Министра финансов', h('br'), 'Республики Казахстан от 20 декабря 2012 года № 562', h('br'), 'Форма З-2')), h('div.p-two', h('span', 'Организация (индивидуальный предприниматель): ', h('b', org().name)), h('span', 'ИИН/БИН ', h('b', org().bin))),
       h('table.p.narrow', h('thead', h('tr', h('th', 'Номер документа'), h('th', 'Дата составления'))), h('tbody', h('tr', h('td', o.no), h('td', fdate(o.date))))), title('НАКЛАДНАЯ НА ОТПУСК ЗАПАСОВ НА СТОРОНУ'),
       T(['Организация (ИП) — отправитель', 'Организация (ИП) — получатель', 'Ответственный за поставку (Ф.И.О.)', 'Транспортная организация', 'Товарно-транспортная накладная (номер, дата)'], [[org().name, full(p) + (p?.bin ? ', БИН/ИИН ' + p.bin : ''), org().store || '', [o.car, o.driver].filter(Boolean).join(', '), `${o.no} от ${fdate(o.date)}`]]),
@@ -80,6 +81,10 @@ const FORMS = {
   },
   payoutdoc({ o, p }) { return [head(), title(`Заявка на платёж № ${o.no}`, 'от ' + fdateLong(o.date)), T(['', ''], [['Кому', p ? req(p) : nameOf('employee', o.employee)], ['Сумма', `${money(o.sum)} (${moneyWords(o.sum)})`], ['Статья', nameOf('article', o.article)], ['Оплатить до', o.due ? fdateLong(o.due) : ''], ['За что', o.purpose || ''], ['Откуда', nameOf('account', o.account)], ['Состояние', optLabel(KINDS.payout.fields.state, o.state)], ['Реквизиты', p?.iik ? `ИИК ${p.iik}, ${p.bank || ''}, БИК ${p.bik || ''}` : '']].filter(r => r[1])), sign('Заявитель', nameOf('user', o.who)), sign('Согласовал', org().boss), sign('Главный бухгалтер', org().chief)]; },
   payroll({ o }) { return [head(), title('Расчётно-платёжная ведомость', `№ ${o.no} за ${fmonth(o.date)}`), T(['№', 'Сотрудник', 'Должность', 'Дней', 'Начислено', 'Премия', 'Удержано', 'К выплате', 'Подпись'], o.lines.map((l, i) => [i + 1, nameOf('employee', l.employee), ctx.get('employee', l.employee)?.post || '', { n: qty(l.days) }, { n: m2(l.base) }, { n: m2(l.bonus) }, { n: m2(l.hold) }, { n: m2(l.sum) }, '']), [[{ span: 4, t: 'Итого' }, { n: m2(sum(o.lines, l => l.base)) }, { n: m2(sum(o.lines, l => l.bonus)) }, { n: m2(o.hold) }, { n: m2(o.pay) }, '']]), h('div.p-two', sign('Директор', org().boss), sign('Главный бухгалтер', org().chief))]; },
+  report({ data: d }) {
+    const cell = (c, v) => v == null || v === '' ? '' : Array.isArray(v) ? opt(KINDS[v[0]].fields[KINDS[v[0]].stateField], v[1])?.[1] : c.t === 'm' ? (d.exact ? m2(v) : fmt(v)) : val(c.t, v), num = c => 'mnip'.includes(c.t), row = (b, r, i) => b.cols.map((c, k) => { const v = i === 'sum' && k === 0 && r[c.name] == null ? 'Итого' : cell(c, r[c.name]), x = r._bold || i === 'sum' ? h('b', v) : v; return num(c) ? { n: x } : x; });
+    return [title(d.title, d.sub), h('p.p-small', orgLine()), d.blocks.map(b => b.type === 'kpi' ? [b.title && h('h3', b.title), h('div.p-kpi', b.items.map(x => h('div', h('span', x.label), h('b', x.t === 'm' ? fmt(x.v) + ' ₸' : val(x.t, x.v, x.unit)), x.sub && h('small', x.sub))))] : b.type === 'chart' ? chart(b) : b.type === 'text' ? h('p', b.text) : [h('h3', b.title), b.rows.length ? T(b.cols.map(c => c.label), [...b.rows.slice(0, 3000).map((r, i) => row(b, r, i)), ...(b.sums && b.rows.length > 1 ? [row(b, b.sums, 'sum')] : [])]) : h('p', 'Нет данных за этот период')]), h('p.p-small', 'Сформировано ' + fdate(today()) + (d.exact ? '' : '. Суммы в таблицах округлены до тенге') )];
+  },
   recon({ data: d }) {
     const p = d.partner, s = (v, side) => side === 'd' ? (v > 0 ? m2(v) : '') : v < 0 ? m2(-v) : '';
     return [title('Акт сверки взаимных расчётов', `за период с ${fdate(d.from < '2001' ? d.rows[0]?.date || d.to : d.from)} по ${fdate(d.to > today() ? today() : d.to)}`), h('p', `Мы, нижеподписавшиеся, ${org().name || ''} (БИН ${org().bin || '____________'}) и ${full(p)} (БИН/ИИН ${p.bin || '____________'}), составили настоящий акт о том, что состояние взаимных расчётов${d.contract ? ` по договору № ${d.contract.no}` : ''} следующее:`),
@@ -90,8 +95,8 @@ const FORMS = {
 
 /** Показать лист и напечатать. from: {kind, id} или {data} (для отчётов). */
 export async function printForm(name, from) {
-  const sheet = h('article.sheet' + (name === 'waybill' || name === 'payroll' ? '.land' : ''), spinner());
-  const demo = S.mode === 'demo', done = dialog({ title: PRINTS[name], cls: 'paper', body: [demo && h('p.hint.no-print', 'В демо можно посмотреть лист. В рабочей программе здесь кнопка «Напечатать»: на принтер или в PDF.'), sheet], buttons: [{ label: 'Закрыть' }, !demo && { label: 'Напечатать', ic: 'print', main: true, run: () => { const old = document.title; document.title = `${PRINTS[name]} ${name === 'recon' ? '' : from.no || ''}`.trim(); window.print(); document.title = old; } }].filter(Boolean) });
+  const land = name === 'waybill' || name === 'payroll' || (name === 'report' && from.data.blocks.some(b => b.type === 'table' && b.cols.length > 7)), sheet = h('article.sheet' + (land ? '.land' : ''), spinner()), what = name === 'report' ? from.data.title : PRINTS[name];
+  const demo = S.mode === 'demo', done = dialog({ title: what, cls: 'paper', body: [demo && h('p.hint.no-print', 'В демо можно посмотреть лист. В рабочей программе здесь кнопка «Напечатать»: на принтер или в PDF.'), sheet], buttons: [{ label: 'Закрыть' }, !demo && { label: 'Напечатать', ic: 'print', main: true, run: () => { const old = document.title; document.title = `${what} ${from.no || ''}`.trim(); window.print(); document.title = old; } }].filter(Boolean) });
   try {
     let x = from; if (from.kind) { const { obj: o } = await call('get', { kind: from.kind, id: from.id }); from.no = o.no; const p = o.partner ? (await call('get', { kind: 'partner', id: o.partner }).catch(() => null))?.obj : null, k = o.contract ? (await call('get', { kind: 'contract', id: o.contract }).catch(() => null))?.obj : null; x = { o, p, k }; }
     put(sheet, await FORMS[name](x)); if (S.org?.demo) sheet.prepend(h('div.stamp-demo', 'ОБРАЗЕЦ'));

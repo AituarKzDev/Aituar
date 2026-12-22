@@ -10,21 +10,22 @@ export const val = (t, v, unit) => {
   const s = t === 'm' ? money(v) : t === 'n' ? qty(v) : t === 'i' ? fmt(v) : t === 'p' ? fmt(v, 1) + '\u00a0%' : t === 'd' ? fdate(v) : t === 'dt' ? fdt(v) : String(v);
   return unit ? s + '\u00a0' + unit : s;
 };
-const big = (t, v, unit) => t === 'm' ? short(v) : t === 'n' ? fmt(v, Math.abs(v) >= 1000 ? 0 : 1) + (unit ? '\u00a0' + unit : '') : val(t, v, unit);
+const big = (t, v, unit) => t === 'm' ? (Math.abs(v) < 1e6 ? fmt(v) + '\u00a0₸' : short(v)) : t === 'n' ? fmt(v, Math.abs(v) >= 1000 ? 0 : 1) + (unit ? '\u00a0' + unit : '') : val(t, v, unit);
 export const stateChip = ([kind, v]) => { const x = opt(KINDS[kind].fields[KINDS[kind].stateField], v); return x ? chip(x[1], x[2] || '') : null; };
 
 export function tiles(items, title) {
-  return h('section.tiles-wrap', title && h('h3', title), h('div.tiles', items.map(x => h(x.open ? 'button' : 'div', { type: x.open ? 'button' : null, class: 'tile ' + (x.tone || ''), title: x.t === 'm' ? money(x.v) : null, onclick: x.open ? () => open(x.open) : null },
+  return h('section.tiles-wrap', title && h('h3', title), h('div.tiles', { style: { '--n': items.length > 6 ? Math.ceil(items.length / 2) : items.length } }, items.map(x => h(x.open ? 'button' : 'div', { type: x.open ? 'button' : null, class: 'tile ' + (x.tone || ''), title: x.t === 'm' ? money(x.v) : null, onclick: x.open ? () => open(x.open) : null },
     h('span.t-label', x.label), h('span.t-val', big(x.t, x.v, x.unit)), x.pct != null && h('span.t-bar', h('i', { style: { width: Math.min(100, Math.max(0, x.pct)) + '%' } })), (x.sub || x.delta != null) && h('span.t-sub', x.delta != null && h('b', { class: x.delta >= 0 ? 'up' : 'dn' }, (x.delta >= 0 ? '▲ ' : '▼ ') + fmt(Math.abs(x.delta), 0) + ' % '), x.sub || 'к прошлому периоду'))))); }
 
 const NUMS = 'mnip';
-export function tableBlock(b, { max = 200 } = {}) {
-  let lim = max; const wrap = h('section.block');
-  const line = r => h('tr', { class: (r._bold ? 'bold ' : '') + (r._tone ? 'row-' + r._tone : '') + (r._open ? ' go' : ''), tabindex: r._open ? 0 : null, onclick: r._open ? () => { if (!String(getSelection())) open(r._open); } : null, onkeydown: r._open ? e => { if (e.key === 'Enter') open(r._open); } : null }, b.cols.map((c, i) => h('td', { class: (NUMS.includes(c.t) ? 'r ' : '') + (i === 0 ? 'key ' : '') + (r[c.name] == null || r[c.name] === '' || r[c.name] === 0 ? 'nil' : ''), data: { l: c.label } }, r[c.name] === 0 && NUMS.includes(c.t) ? '—' : Array.isArray(r[c.name]) ? stateChip(r[c.name]) : val(c.t, r[c.name]))));
-  const draw = () => put(wrap, b.title && h('h3', b.title), b.note && h('p.hint', b.note), !b.rows.length ? h('p.none', 'Нет данных за этот период') : h('div.scroll', h('table.grid' + (b.rows.some(r => r._open) ? '.click' : ''), h('thead', h('tr', b.cols.map(c => h('th', { class: NUMS.includes(c.t) ? 'r' : '' }, c.label)))), h('tbody', b.rows.slice(0, lim).map(line)), b.sums && b.rows.length > 1 && h('tfoot', h('tr', b.cols.map((c, i) => h('td', { class: NUMS.includes(c.t) ? 'r' : '', data: { l: c.label } }, b.sums[c.name] != null ? val(c.t, b.sums[c.name]) : i === 0 ? 'Итого' : '')))))), b.rows.length > lim && btn(`Показать все (${fmt(b.rows.length)})`, () => { lim = 5000; draw(); }));
+/** Таблица отчёта. Деньги показаны целыми тенге (точная сумма — в подсказке); exact — с тиынами, для сверок и проводок. */
+export function tableBlock(b, { max = 200, exact } = {}) {
+  let lim = max; const wrap = h('section.block'), cash = v => exact ? money(v, false) : fmt(v), show = (t, v) => t === 'm' && v != null && v !== '' ? cash(v) : val(t, v);
+  const line = r => h('tr', { class: (r._bold ? 'bold ' : '') + (r._tone ? 'row-' + r._tone : '') + (r._open ? ' go' : ''), tabindex: r._open ? 0 : null, onclick: r._open ? () => { if (!String(getSelection())) open(r._open); } : null, onkeydown: r._open ? e => { if (e.key === 'Enter') open(r._open); } : null }, b.cols.map((c, i) => h('td', { class: (NUMS.includes(c.t) ? 'r ' : '') + (i === 0 ? 'key ' : '') + (r[c.name] == null || r[c.name] === '' || r[c.name] === 0 ? 'nil' : ''), title: c.t === 'm' && !exact && r[c.name] ? money(r[c.name]) : null, data: { l: c.label } }, r[c.name] === 0 && NUMS.includes(c.t) ? '—' : Array.isArray(r[c.name]) ? stateChip(r[c.name]) : show(c.t, r[c.name]))));
+  const draw = () => put(wrap, b.title && h('h3', b.title, b.rows.length > 0 && b.cols.some(c => c.t === 'm') && h('small', 'суммы в тенге')), b.note && h('p.hint', b.note), !b.rows.length ? h('p.none', 'Нет данных за этот период') : h('div.scroll', h('table.grid' + (b.rows.some(r => r._open) ? '.click' : ''), h('thead', h('tr', b.cols.map(c => h('th', { class: NUMS.includes(c.t) ? 'r' : '' }, c.label)))), h('tbody', b.rows.slice(0, lim).map(line)), b.sums && b.rows.length > 1 && h('tfoot', h('tr', b.cols.map((c, i) => h('td', { class: NUMS.includes(c.t) ? 'r' : '', data: { l: c.label } }, b.sums[c.name] != null ? show(c.t, b.sums[c.name]) : i === 0 ? 'Итого' : '')))))), b.rows.length > lim && btn(`Показать все (${fmt(b.rows.length)})`, () => { lim = 5000; draw(); }));
   draw(); return wrap;
 }
-export function block(b) { return b.type === 'kpi' ? tiles(b.items, b.title) : b.type === 'table' ? tableBlock(b) : b.type === 'chart' ? chart(b) : h('p.text', b.text); }
+export function block(b, o = {}) { return b.type === 'kpi' ? tiles(b.items, b.title) : b.type === 'table' ? tableBlock(b, o) : b.type === 'chart' ? chart(b) : h('p.text', b.text); }
 
 /** Боковая панель карточки. */
 export function panelBlock(b) {
@@ -46,11 +47,11 @@ export function chart(b) {
   const all = [...b.series, ...(b.ref ? [b.ref] : [])], color = (i, k) => b.tone ? `var(--s-${Array.isArray(b.tone) ? b.tone[k] : b.tone})` : `var(--c${i + 1})`;
   const wrap = h('section.block.chart', h('header', h('h3', b.title), sw), all.length > 1 && h('div.legend', b.series.map((s, i) => h('span', h('i', { style: { background: color(i, 0) } }), s.name)), b.ref && h('span', h('i.dash'), b.ref.name)), box, tbl);
   if (!b.x.length || !all.some(s => s.data.some(v => v))) { sw.remove(); put(box, h('p.none', 'Пока нечего показать')); return wrap; }
-  const kind = b.kind || (b.x.length > 40 ? 'line' : 'bars'), f = v => b.fmt === 'm' ? short(v, false) : fmt(v, Math.abs(v) < 10 ? 1 : 0), F = v => val(b.fmt || 'n', v);
+  const kind = b.kind || (b.x.length > 40 ? 'line' : 'bars'), F = v => val(b.fmt || 'n', v);
   const draw = () => {
     const W = Math.round(box.clientWidth); if (W < 60) return; const n = b.x.length, H = W < 480 ? 200 : 230, stack = kind === 'stack';
     let top = 0, low = 0; for (let k = 0; k < n; k++) { if (stack) top = Math.max(top, b.series.reduce((a, s) => a + Math.max(0, s.data[k] || 0), 0)); for (const s of stack ? (b.ref ? [b.ref] : []) : all) { top = Math.max(top, s.data[k] || 0); low = Math.min(low, s.data[k] || 0); } }
-    const step = nice((top - low) / 4 || 1), y1 = Math.ceil(top / step - 1e-9) * step || step, y0 = Math.floor(low / step + 1e-9) * step, ticks = []; for (let v = y0; v <= y1 + step / 2; v += step) ticks.push(rnd(v, 3));
+    const step = nice((top - low) / 4 || 1), dec = [0, 1, 2, 3].find(d => Math.abs(step * 10 ** d - Math.round(step * 10 ** d)) < 1e-9) ?? 3, f = v => b.fmt === 'm' ? short(v, false) : fmt(v, dec, dec), y1 = Math.ceil(top / step - 1e-9) * step || step, y0 = Math.floor(low / step + 1e-9) * step, ticks = []; for (let v = y0; v <= y1 + step / 2; v += step) ticks.push(rnd(v, 3));
     const L = Math.max(...ticks.map(t => f(t).length)) * 6.6 + 12, R = 6, T = 8, B = 24, w = (W - L - R) / n, Y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0)), X = k => L + w * (k + 0.5);
     const g = sv('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': b.title });
     for (const t of ticks) { g.append(sv('line', { x1: L, x2: W - R, y1: Y(t), y2: Y(t), class: Math.abs(t) < 1e-9 ? 'zero' : 'gridl' })); const tx = sv('text', { x: L - 8, y: Y(t) + 4, 'text-anchor': 'end' }); tx.textContent = f(t); g.append(tx); }

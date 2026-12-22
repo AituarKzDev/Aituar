@@ -86,6 +86,7 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
     S('item', { id: 'it-string', name: 'Струна режущая', type: 'spare', unit: 'шт', price: 2600, min: 20, lead: 5, supplier: 'p-rem' });
     for (const [id, [, re, lead, sup, price]] of Object.entries(MAT)) S('item', { ...eng.get('item', id), price, min: re, lead, supplier: sup });
     S('item', { ...eng.get('item', 'it-glue'), price: 2300 });
+    for (const [id, min] of [['it-b100', 60], ['it-b200', 150], ['it-b250', 60]]) S('item', { ...eng.get('item', id), min });
 
     // ————— начальные остатки —————
     const raw = {}, fg = { 'it-b100': 150, 'it-b200': 300, 'it-b250': 157.5 }, inc = {}, vat = vatOn(eng.org, S0), nv = x => r2(x / (1 + vat / 100));
@@ -106,7 +107,8 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
 
     // ————— день за днём —————
     const orders = [], queue = [], bills = [], arrivals = [], pours = [];
-    let bank = 38500000, cash = 640000, outVat = 0, inVat = 0, monthVol = 0, delivVol = 0, prevVat = 0, prevTax = 0, meters = { el: 412300, gas: 988100, water: 15230 };
+    const vq = {}, qOf = m => `${m.slice(0, 4)}-${Math.ceil(m.slice(5, 7) / 3)}`;
+    let bank = 38500000, cash = 640000, outVat = 0, inVat = 0, monthVol = 0, delivVol = 0, prevTax = 0, meters = { el: 412300, gas: 988100, water: 15230 };
     const pay = (d, time, o) => { put('payout', d, time, { date: d, state: 'paid', posted: true, account: 'acc-bank', who: 'u-acc', doc: String(1000 + docs.length % 9000), ...o }, 'u-acc'); if ((o.account || 'acc-bank') === 'acc-bank') bank -= o.sum; else cash -= o.sum; };
     const bill = (d, partner, article, total, text, days) => { const o = { date: d, partner, posted: true, vat, inv: `№ ${ri(100, 999)} от ${fdate(d)}`, wh: 'wh-raw', due: addDays(d, days ?? 7), serv: [{ article, text, sum: total }], lines: [] }; calc('receipt', o, eng); inVat += o.vatSum; put('receipt', d, '17:10', o, 'u-acc'); bills.push({ due: o.due, partner, sum: total, text, ref: o.inv }); return o; };
     const dueBy = (c, d, lag) => c.debt.filter(x => addDays(x.due, lag) <= d);
@@ -124,7 +126,7 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
       calc('order', o, eng);
       const x = { o, c, left: lines.map(l => l.qty), paid: 0, went: 0, dsum: 0, cap: how === 'deliv' ? (c.form === 'fl' ? 12 : 28) : Math.min(28, Math.max(7, ri(10, 26))) };
       if (chance(.35)) { const dd = addDays(d, -ri(1, 5)); if (dd >= S0) { const deal = put('deal', dd, `1${ri(0, 6)}:${ri(10, 59)}`, { date: dd, stage: 'won', partner: c.id, phone: `+7 700 000 03 ${C.indexOf(c) + 10}`, source: pick(['call', 'wa', 'insta', 'site', 'gis', 'ref']), manager: c.man, object: c.obj, byList: true, deliv: o.deliv, lines: lines.map(({ item, qty }) => ({ item, qty })), log: [{ at: d + 'T11:20', by: c.man, type: 'stage', text: 'Стала заказом' }, { at: dd + 'T15:05', by: c.man, type: 'call', text: 'Обсудили объём и срок, отправила расчёт' }] }, c.man); o.deal = deal.id; } }
-      put('order', d, `${pick(['09', '10', '11', '14', '15'])}:${ri(10, 59)}`, o, c.man); orders.push(x);
+      x.at = `${pick(['08', '09', '10', '11', '14'])}:${ri(10, 59)}`; put('order', d, x.at, o, c.man); orders.push(x);
       if (!c.days) {
         const free = Math.min(c.credit, o.pay); c.credit = r2(c.credit - free); x.paid = free; const rest = r2(o.pay - free);
         if (rest > 0) { const d1 = addDays(d, ri(0, 2)); if (rest > 4e6 && chance(.4)) { const h = Math.round(rest / 2e5) * 1e5; queue.push({ d: d1, x, sum: h }, { d: addDays(d1, ri(2, 5)), x, sum: r2(rest - h) }); } else queue.push({ d: d1, x, sum: rest }); }
@@ -133,14 +135,15 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
     };
     const truck = (x, d, time, state) => {
       const { o, c } = x; let room = x.cap; const lines = [];
+      if (d === o.date && time <= x.at) { const m = Number(x.at.slice(0, 2)) * 60 + Number(x.at.slice(3)) + 25; time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; } // сначала заказ, потом машина
       o.lines.forEach((l, i) => {
         if (x.left[i] <= 0) return;
         if (N[l.item]) { const p = Math.min(room, Math.round(x.left[i] / N[l.item]), state === 'plan' ? 99 : Math.floor(fg[l.item] / N[l.item] + 1e-6)); if (p > 0) { lines.push({ i, item: l.item, qty: r3(p * N[l.item]), price: l.price }); room -= p; } }
         else if (l.item === 'it-glue' ? raw['it-glue'] >= x.left[i] : lines.length) lines.push({ i, item: l.item, qty: x.left[i], price: l.price });
       });
-      if (!lines.some(l => N[l.item])) return null;
+      if (!lines.length || !(lines.some(l => N[l.item]) || x.left.every((q, i) => q <= 0 || !N[o.lines[i].item]))) return null; // без блоков — только если они уже вывезены
       const vol = sum(lines, l => N[l.item] ? l.qty : 0), v = o.how === 'deliv' ? (c.form === 'fl' ? 'v-3' : pick(['v-1', 'v-2'])) : null, posted = state === 'done' || state === 'deliv';
-      const sh = { id: 'shipment-' + (++n), order: o.id, date: d, time, partner: c.id, contract: c.contract, wh: 'wh-fg', state, posted, how: o.how, vehicle: v, car: v ? eng.get('vehicle', v).name : `${ri(100, 999)} DMO 0${ri(1, 9)}`, driver: v ? eng.get('vehicle', v).driver : null, object: o.object, deliv: !o.deliv ? 0 : x.left.every((q, i) => q <= sum(lines.filter(l => l.i === i), l => l.qty) + 1e-6) ? r2(o.deliv - x.dsum) : r2(o.deliv * vol / o.vol), withPal: true, palPrice: 2600, vat: o.vat, lines: lines.map(({ i, ...l }) => l) };
+      const sh = { id: 'shipment-' + (++n), order: o.id, date: d, time, partner: c.id, contract: c.contract, wh: 'wh-fg', state, posted, how: o.how, vehicle: v, car: v ? eng.get('vehicle', v).name : `${ri(100, 999)} DMO 0${ri(1, 9)}`, driver: v ? eng.get('vehicle', v).driver : null, object: o.object, deliv: !o.deliv ? 0 : x.left.every((q, i) => q <= sum(lines.filter(l => l.i === i), l => l.qty) + 1e-6) ? r2(o.deliv - x.dsum) : Math.round(o.deliv * vol / o.vol / 100) * 100, withPal: true, palPrice: 2600, vat: o.vat, lines: lines.map(({ i, ...l }) => l) };
       calc('shipment', sh, eng);
       if (posted) {
         if (raw['it-pallet'] < sh.pal) return null;
@@ -172,7 +175,7 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
       if (M > 0) { const z = mix.find(x => x.item === 'it-b200'); if (z) z.mas += M; else mix.push({ item: 'it-b200', mas: M }); }
       const plan = put('plan', addDays(d, -1) < S0 ? S0 : addDays(d, -1), '16:30', { date: d, lines: mix.map(x => ({ ...x })), note: day % 9 === 0 ? 'Следить за расплывом смеси' : null }, 'u-pr');
       const now2 = d === T ? mix.map(x => ({ item: x.item, mas: Math.max(2, Math.round(x.mas * .67)) })) : mix;
-      const b = { date: d, shift: 'day', plan: plan.id, posted: true, wh: 'wh-raw', master: chance(.5) ? 'e-1' : 'e-2', temp: r3(rf(38, 43)), spread: r3(Math.round(rf(23, 27) * 2) / 2), lines: now2.map(x => ({ ...x })), mats: [] };
+      const b = { date: d, shift: 'day', plan: plan.id, posted: true, wh: 'wh-raw', master: chance(.5) ? 'e-1' : 'e-2', temp: Math.round(rf(38, 43) * 2) / 2, spread: r3(Math.round(rf(23, 27) * 2) / 2), lines: now2.map(x => ({ ...x })), mats: [] };
       calc('batch', b, eng);
       for (const x of b.mats) { if (x.item === 'it-alu' ? chance(.4) : chance(.7)) x.fact = r3(x.norm * rf(.985, 1.032)); raw[x.item] = r3(raw[x.item] - x.fact); }
       put('batch', d, '12:00', b, 'u-pr');
@@ -225,10 +228,11 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
       if (last) { bill(d, 'p-power', 'ar-power', Math.round(monthVol * 3500 / 1000) * 1000, 'Электроэнергия за месяц', 12); bill(d, 'p-gas', 'ar-gas', Math.round(monthVol * 4600 / 1000) * 1000, 'Газ за месяц', 14); bill(d, 'p-water', 'ar-water', Math.round(monthVol * 290 / 1000) * 1000, 'Вода и канализация за месяц', 10); }
       if (last) {
         const o = { date: d, work: 22, m3: monthVol, tax: 20, posted: true, note: null, lines: STAFF.map((x, i) => ({ employee: 'e-' + (i + 1), days: 22, base: Math.round(x[3] === 'piece' ? x[4] * monthVol : x[4]), bonus: chance(.2) ? 30000 : 0, hold: 0 })) };
-        calc('salary', o, eng); put('salary', d, '18:00', o, 'u-acc'); prevTax = o.taxSum; const dd = addDays(d, 10); o.lines.forEach((l, i) => bills.push({ due: dd, employee: l.employee, sum: l.sum, text: 'Зарплата', art: 'ar-salary' })); prevVat = r2(outVat - inVat); outVat = 0; inVat = 0; monthVol = 0;
+        calc('salary', o, eng); put('salary', d, '18:00', o, 'u-acc'); prevTax = o.taxSum; const dd = addDays(d, 10); o.lines.forEach((l, i) => bills.push({ due: dd, employee: l.employee, sum: l.sum, text: 'Зарплата', art: 'ar-salary' })); { const q = qOf(monthOf(d)); vq[q] = r2((vq[q] || 0) + outVat - inVat); } outVat = 0; inVat = 0; monthVol = 0;
       }
       if (day === 20) { pay(d, '14:50', { article: 'ar-taxes', sum: 1180000, purpose: 'Налог на имущество и землю' }); pay(d, '14:52', { article: 'ar-kpn', sum: 4600000, purpose: 'Аванс по налогу на прибыль' }); }
-      if (day === 25 && prevTax) { pay(d, '15:00', { article: 'ar-paytax', sum: prevTax, purpose: 'Налоги и отчисления с зарплаты' }); prevTax = 0; if (prevVat > 0) pay(d, '15:05', { article: 'ar-vat', sum: prevVat, purpose: 'НДС за прошлый месяц' }); prevVat = 0; }
+      if (day === 25 && prevTax) { pay(d, '15:00', { article: 'ar-paytax', sum: prevTax, purpose: 'Налоги и отчисления с зарплаты' }); prevTax = 0; }
+      if (day === 25 && +d.slice(5, 7) % 3 === 2) { const q = qOf(addMonths(monthOf(d), -2)); if (vq[q] > 0) pay(d, '15:05', { article: 'ar-vat', sum: vq[q], purpose: `НДС за ${q.slice(5)} квартал ${q.slice(0, 4)}` }); vq[q] = 0; }
       if (day === 15) { pay(d, '12:10', { partner: 'p-bank', article: 'ar-interest', sum: 1770000, purpose: 'Проценты по кредиту' }); pay(d, '12:12', { partner: 'p-bank', article: 'ar-loan', sum: 3000000, purpose: 'Погашение кредита' }); }
       if (day === 2 && d > S0) { pay(d, '10:05', { article: 'ar-bankfee', sum: 46000, purpose: 'Комиссия банка' }); if (bank > 50e6) pay(d, '16:00', { article: 'ar-owner', sum: Math.floor((bank - 32e6) / 1e6) * 1e6, purpose: 'Дивиденды' }); }
       for (const x of bills.filter(x => x.due === d && !x.done)) {
@@ -253,7 +257,7 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
 
     // ————— то, что впереди и ждёт решения —————
     for (let i = 1; i <= 3; i++) {
-      const d = addDays(T, i); put('plan', T, '16:3' + i, { date: d, lines: i === 2 ? [{ item: 'it-b250', mas: 20 }, { item: 'it-b200', mas: 16 }] : [{ item: 'it-b200', mas: 24 }, { item: 'it-b100', mas: 12 }] }, 'u-pr');
+      const d = addDays(T, i); if (i === 1) put('plan', T, '16:31', { date: d, lines: [{ item: 'it-b200', mas: 24 }, { item: 'it-b100', mas: 12 }] }, 'u-pr'); // дальше план предложит сама программа
       let k = 0; for (const x of orders.filter(x => x.o.state === 'work' && x.c.id !== 'c-beta').sort((a, b) => a.o.ship < b.o.ship ? -1 : 1)) { if (k >= 4 - i || i === 3) break; if (truck(x, d, `${10 + k * 2}:00`, 'plan')) k++; }
     }
     // отгрузки «по плану» попали в план, но заказ ещё в работе; заказ должника ждёт оплаты

@@ -381,3 +381,26 @@ export function settle(L, eng, partner, asOf = '9999-12-31') {
   for (const g of groups.values()) res.groups.push({ contract: g.contract, debt: r2(res.lots.filter(l => (l.contract || null) === g.contract).reduce((s, l) => s + l.left, 0)), adv: g.contract ? g.credit : common });
   return res;
 }
+
+/** Наши долги поставщикам: платежи гасят сначала старые накладные. Поставщик → { lots, debt, over, oldest, adv }. */
+export function owes(L, eng) {
+  L.ensure();
+  const all = new Map(), t = today(), of = id => { let x = all.get(id); if (!x) all.set(id, x = { lots: [], debt: 0, over: 0, oldest: null, adv: 0 }); return x; };
+  for (const e of L.entries) {
+    if (e.cr === '3310' && e.b.partner) {
+      const x = of(e.b.partner), z = x.lots[x.lots.length - 1];
+      if (e.v < 0) x.adv = r2(x.adv - e.v); else if (z && z.kind === e.kind && z.id === e.id) z.left = r2(z.left + e.v); else x.lots.push({ kind: e.kind, id: e.id, date: e.date, left: e.v });
+    }
+    if (e.dr === '3310' && e.a.partner) { const x = of(e.a.partner); x.adv = r2(x.adv + e.v); }
+  }
+  for (const [id, x] of all) {
+    const p = eng.get('partner', id);
+    for (const l of x.lots) {
+      const z = Math.min(l.left, Math.max(0, x.adv)); l.left = r2(l.left - z); x.adv = r2(x.adv - z);
+      const d = eng.get(l.kind, l.id), c = eng.get('contract', d?.contract) || p || {}; l.due = d?.due || addDays(l.date, c.terms === 'defer' ? c.days || 0 : 0);
+    }
+    x.lots = x.lots.filter(l => l.left > 0.004);
+    for (const l of x.lots) { x.debt = r2(x.debt + l.left); if (l.due < t && l.left >= 1) { x.over = r2(x.over + l.left); if (!x.oldest || l.due < x.oldest) x.oldest = l.due; } }
+  }
+  return all;
+}

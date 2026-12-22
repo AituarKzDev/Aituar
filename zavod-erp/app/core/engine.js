@@ -3,7 +3,7 @@
 import { uid, nowISO, today, parseNum, parseDate, isDate, rnd, r2, r3, clone, fail, UserError, monthOf, fdate, fdt, money, fmt, norm, orgKey, digits, phoneKey, binOk, addDays, sum } from './util.js';
 import { KINDS, DOCS, LOOKUPS, titleOf, docTitle, optLabel, itemAcc } from './schema.js';
 import { calc, defaults, vatOn, listPrice } from './rules.js';
-import { Ledger, settle } from './ledger.js';
+import { Ledger, settle, owes } from './ledger.js';
 import { isBoss } from './rights.js';
 
 const INDEXED = new Set([...DOCS, 'partner', 'contract', 'employee', 'equipment', 'vehicle']);
@@ -42,6 +42,7 @@ export class Engine {
     return r;
   }
   settle(partner, asOf) { return this.memo('st' + partner + (asOf || ''), () => settle(this.ledger, this, partner, asOf)); }
+  owe(partner) { return this.memo('owes', () => owes(this.ledger, this)).get(partner) || { lots: [], debt: 0, over: 0, oldest: null, adv: 0 }; }
   name(kind, id) { const o = this.get(kind, id); return o ? titleOf(kind, o) : ''; }
 
   // ————— индексы —————
@@ -397,9 +398,9 @@ export class Engine {
     if (o?.allow) return null;
     if (t.stop) return `Отгрузка клиенту запрещена${t.stopWhy ? ': ' + t.stopWhy : ''}`;
     const after = r2(s.net + add);
-    if (t.terms === 'prepay') return after > 1 ? `Клиент работает по предоплате, не хватает ${money(after)}` : null;
-    if (s.over > 1) return `У клиента просрочен долг ${money(s.over)} с ${fdate(s.oldest)}`;
-    if (t.limit && after > t.limit + 1) return `Долг станет ${money(after)} — больше лимита ${money(t.limit)}`;
+    if (t.terms === 'prepay') return after > 1 ? `Клиент работает по предоплате, не хватает ${money(Math.ceil(after))}` : null;
+    if (s.over > 1) return `У клиента просрочен долг ${money(Math.round(s.over))} с ${fdate(s.oldest)}`;
+    if (t.limit && after > t.limit + 1) return `Долг станет ${money(Math.round(after))} — больше лимита ${money(t.limit)}`;
     return null;
   }
 }

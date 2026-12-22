@@ -194,3 +194,39 @@ test('быстрая продажа: заказ, деньги и отгрузк�
   const again = sale({ phone: '+7 (701) 222-33-44', lines: [{ item: 'it-b200', qty: 1.2 }] }, 'sales'); assert.equal(again.partner.id, r.partner.id, 'тот же телефон — тот же клиент'); assert.equal(again.shipment.posted, false); assert.equal(again.payin, undefined);
   assert.throws(() => sale({ lines: [{ item: 'it-b200', qty: 1.2 }], sum: 52200 }, 'sales'), e => e.code === 'rights');
 });
+
+test('долги поставщикам: платёж закрывает старую накладную, календарь не считает дважды', () => {
+  const p = plant(), { call, add, eng } = p, { sup } = fill(p), kpi = (r, l) => r.blocks[0].items.find(x => x.label === l);
+  const buy = (date, due, price) => add('receipt', { date, due, partner: sup.id, lines: [{ item: 'it-cement', qty: 10, price }] });
+  buy('2026-09-02', '2026-09-05', 10000); buy('2026-09-06', '2026-09-10', 20000); const last = buy('2026-09-12', '2026-09-20', 30000);
+  add('payout', { date: '2026-09-07', partner: sup.id, article: 'ar-supplier', account: 'acc-bank', sum: 150000 });
+  const w = eng.owe(sup.id);
+  assert.deepEqual([w.debt, w.over, w.oldest, w.lots.map(l => l.left)], [450000, 150000, '2026-09-10', [150000, 300000]]);
+  let r = call('report', { name: 'suppliers' }); assert.equal(kpi(r, 'Должны поставщикам').v, 450000); assert.equal(kpi(r, 'Срок оплаты прошёл').v, 150000);
+  assert.equal(kpi(call('report', { name: 'payplan' }), 'Предстоит заплатить').v, 450000);
+  // заявка на оплату того же долга не должна прибавляться к нему
+  add('payout', { date: '2026-09-15', due: '2026-09-18', partner: sup.id, article: 'ar-supplier', account: 'acc-bank', sum: 200000, state: 'req' }, 'admin', { post: undefined });
+  r = call('report', { name: 'payplan' }); assert.equal(kpi(r, 'Предстоит заплатить').v, 450000);
+  const rest = r.blocks.find(b => b.title === 'Календарь').rows.filter(x => x._open?.kind === 'receipt'); assert.deepEqual(rest.map(x => [x._open.id, x.out]), [[last.id, 250000]]);
+  // переплата — это аванс, а не отрицательный долг
+  add('payout', { date: '2026-09-15', partner: sup.id, article: 'ar-supplier', account: 'acc-bank', sum: 500000 });
+  assert.deepEqual([eng.owe(sup.id).debt, eng.owe(sup.id).adv], [0, 50000]); balanced(eng);
+});
+
+test('налоги в календаре: НДС за квартал и налоги с зарплаты со своими сроками', () => {
+  const p = plant(), { call, add } = p; fill(p);
+  add('receipt', { date: '2026-09-03', partner: add('partner', { name: 'Услуги', role: 'supplier' }).id, lines: [], serv: [{ article: 'ar-delivery', text: 'Перевозка', sum: 11600 }] });
+  const cl = add('partner', { name: 'Покупатель', role: 'client' }), wh = add('output', { date: '2026-09-04', lines: [{ item: 'it-b200', q1: 24 }] });
+  assert.ok(wh.posted); add('shipment', { date: '2026-09-10', partner: cl.id, withPal: false, lines: [{ item: 'it-b200', qty: 1.2, price: 48333.33 }] }, 'admin', { force: ['credit'] });
+  const rows = call('report', { name: 'payplan', params: { days: '90' } }).blocks.find(b => b.title === 'Календарь').rows, vat = rows.find(x => /НДС за 3 квартал/.test(x.what));
+  assert.equal(vat.date, '2026-11-25'); assert.equal(vat.out, r2(8000 - 1600));
+});
+
+test('свои поля: добавляет только руководитель, повторы и чужие типы не проходят', () => {
+  const p = plant(), { call, eng } = p;
+  const f = call('extra', { kind: 'partner', fields: [{ t: 's', label: 'Откуда узнал' }, { t: 'e', label: 'Класс', opts: ['A', 'B', 'C'] }] }, 'director').extra.partner;
+  assert.equal(f.length, 2); assert.ok(f.every(x => x.key)); assert.deepEqual(eng.org.extra.partner.map(x => x.label), ['Откуда узнал', 'Класс']);
+  const c = p.add('partner', { name: 'С полем', role: 'client', [f[0].key]: 'Instagram' }); assert.equal(call('get', { kind: 'partner', id: c.id }).obj[f[0].key], 'Instagram');
+  assert.throws(() => call('extra', { kind: 'partner', fields: [{ t: 's', label: 'А' }, { t: 's', label: 'а' }] }, 'director'));
+  assert.throws(() => call('extra', { kind: 'partner', fields: [] }, 'sales'));
+});

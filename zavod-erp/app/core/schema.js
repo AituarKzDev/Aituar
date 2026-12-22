@@ -8,7 +8,7 @@ const e = (label, opts, o) => ({ t: 'e', label, opts, ...o });
 const r = (label, ref, o) => ({ t: 'r', label, ref, ...o });
 const ro = { ro: 1 };
 
-export const UNITS = ['м³', 'шт', 'т', 'кг', 'мешок', 'м²', 'м', 'л', 'рейс', 'услуга', 'кВт·ч'];
+export const UNITS = ['м³', 'шт', 'т', 'кг', 'меш.', 'м²', 'м', 'л', 'рейс', 'усл.', 'кВт·ч'];
 export const SOURCES = [['call', 'Звонок'], ['wa', 'WhatsApp'], ['insta', 'Instagram'], ['site', 'Сайт'], ['gis', '2ГИС'], ['kaspi', 'Kaspi'], ['ref', 'Рекомендация'], ['repeat', 'Постоянный клиент'], ['visit', 'Приехал на завод'], ['other', 'Другое']];
 export const STAGES = [['new', 'Новая заявка', 'info'], ['talk', 'Переговоры'], ['quote', 'КП отправлено'], ['terms', 'Согласование', 'warn'], ['won', 'Стала заказом', 'ok'], ['lost', 'Отказ', 'bad']];
 export const LOST = [['price', 'Дорого'], ['term', 'Не устроил срок'], ['rival', 'Выбрали другого'], ['wait', 'Стройка отложена'], ['silent', 'Не отвечает'], ['credit', 'Нужна была отсрочка'], ['other', 'Другое']];
@@ -115,7 +115,7 @@ export const KINDS = {
       l: i('Длина, мм', { show: o => o.type === 'product' }), h: i('Высота, мм', { show: o => o.type === 'product' }), th: i('Толщина, мм', { show: o => o.type === 'product' }),
       pcs: i('Штук на поддоне', { show: o => o.type === 'product' }), n: n('м³ на поддоне', { show: o => o.type === 'product' }),
       recipe: r('Рецептура', 'recipe', { show: o => o.type === 'product' }),
-      weight: n('Вес единицы, кг'), min: n('Минимальный остаток', { show: o => o.type !== 'service' }), lead: i('Срок поставки, дней', { show: o => !['product', 'service'].includes(o.type) }),
+      weight: n('Вес единицы, кг'), min: n('Минимальный остаток', { hint: 'Станет меньше — программа напомнит', show: o => o.type !== 'service' }), lead: i('Срок поставки, дней', { show: o => !['product', 'service'].includes(o.type) }),
       supplier: r('Основной поставщик', 'partner', { filter: { role: ['supplier', 'both'] }, show: o => !['product', 'service'].includes(o.type) }),
       off: b('Не используется'), note: tx('Заметки', { span: 2 }),
     },
@@ -211,7 +211,7 @@ export const KINDS = {
       date: d('Дата', { req: 1, def: 'today' }), stage: e('Этап', STAGES, { req: 1, def: 'new' }), partner: r('Клиент', 'partner', { filter: { role: ['client', 'both', 'other'] }, span: 2 }),
       contact: s('Имя контакта'), phone: ph('Телефон'), source: e('Откуда', SOURCES), manager: r('Менеджер', 'user', { def: 'me' }), object: s('Объект, адрес', { span: 2 }),
       next: d('Следующий шаг — когда'), step: s('Что сделать', { span: 2 }), expect: d('Когда нужна поставка'), lost: e('Причина отказа', LOST, { show: o => o.stage === 'lost' }),
-      deliv: m('Доставка'), total: m('Сумма', { ro: 1 }), vol: n('м³', { ro: 1 }), byList: b('Цены по прайсу', { def: true }), note: tx('Что нужно клиенту', { span: 2 }),
+      deliv: m('Доставка'), total: m('Сумма', { ro: 1 }), vol: n('Объём, м³', { ro: 1 }), byList: b('Цены по прайсу', { def: true }), note: tx('Что нужно клиенту', { span: 2 }),
     },
     tables: { lines: { label: 'Что считаем', cols: sellLines }, log: { label: 'История общения', ro: 1, side: 1, cols: { at: dt('Когда'), by: r('Кто', 'user'), type: e('Как', [['call', 'Звонок'], ['wa', 'WhatsApp'], ['meet', 'Встреча'], ['mail', 'Письмо'], ['note', 'Заметка'], ['stage', 'Этап']]), text: s('Что') } } },
     form: [['stage', 'partner', 'contact', 'phone', 'source', 'manager', 'date', 'object'], { t: 'Следующий шаг', f: ['next', 'step', 'expect', 'lost', 'note'] }, { t: 'Расчёт', f: ['byList', 'deliv', 'total'], after: 'lines' }],
@@ -333,14 +333,14 @@ export const KINDS = {
   // ————— Производство —————
   plan: {
     type: 'doc', one: 'План выпуска', many: 'План производства', prefix: 'ПП', icon: 'calendar', title: o => 'План на ' + (o.date ? o.date.slice(8, 10) + '.' + o.date.slice(5, 7) + '.' + o.date.slice(0, 4) : ''),
-    fields: { date: d('Дата', { req: 1, def: 'today' }), vol: n('м³', ro), mas: i('Массивов', ro), note: tx('Указания смене', { span: 2 }) },
+    fields: { date: d('Дата', { req: 1, def: 'today' }), vol: n('Объём, м³', ro), mas: i('Массивов', ro), note: tx('Указания смене', { span: 2 }) },
     tables: { lines: { label: 'Что льём', req: 1, cols: { item: r('Продукция', 'item', { req: 1, filter: { type: 'product', grade: '1' }, w: 260 }), mas: i('Массивов', { req: 1, tot: 1 }), qty: n('м³', { ro: 1, tot: 1 }), note: s('Для кого, примечание') } } },
     form: [['date', 'note']], totals: ['mas', 'vol'], vcols: { fact: n('Выпущено, м³') }, list: ['date', 'mas', 'vol', '@fact', 'note'], filters: [], sums: ['mas', 'vol'], base: ['batch'], prints: ['shifttask'],
   },
   batch: {
     type: 'doc', posts: 1, one: 'Заливка', many: 'Заливки (смеси)', prefix: 'ЗЛ', icon: 'drop',
     about: 'Сколько массивов залили и сколько сырья ушло. Норма подставится по рецептуре, факт можно поправить.',
-    fields: { date: d('Дата', { req: 1, def: 'today' }), shift: e('Смена', SHIFTS, { def: 'day' }), plan: r('По плану', 'plan', { hideEmpty: 1, ro: 1 }), wh: r('Склад сырья', 'warehouse', { req: 1, def: 'raw' }), master: r('Мастер смены', 'employee', { filter: { dept: 'prod' } }), temp: n('Температура смеси, °C'), spread: n('Расплыв, см'), vol: n('м³', ro), mas: i('Массивов', ro), note: tx('Комментарий', { span: 2 }) },
+    fields: { date: d('Дата', { req: 1, def: 'today' }), shift: e('Смена', SHIFTS, { def: 'day' }), plan: r('По плану', 'plan', { hideEmpty: 1, ro: 1 }), wh: r('Склад сырья', 'warehouse', { req: 1, def: 'raw' }), master: r('Мастер смены', 'employee', { filter: { dept: 'prod' } }), temp: n('Температура смеси, °C'), spread: n('Расплыв, см'), vol: n('Объём, м³', ro), mas: i('Массивов', ro), note: tx('Комментарий', { span: 2 }) },
     tables: {
       lines: { label: 'Что залили', req: 1, cols: { item: r('Продукция', 'item', { req: 1, filter: { type: 'product', grade: '1' }, w: 260 }), mas: i('Массивов', { req: 1, tot: 1 }), qty: n('м³', { ro: 1, tot: 1 }), cost: m('Сырьё на 1 м³ по норме', { ro: 1, mask: 'cost' }) } },
       mats: { label: 'Расход сырья', fills: [['norm', 'Факт = норма']], cols: { item: r('Сырьё', 'item', { req: 1, filter: { type: ['material', 'pack'] }, w: 260 }), unit: s('Ед.', ro), norm: n('По норме', ro), fact: n('По факту', { req: 1 }), diff: n('Разница', ro) } },
@@ -349,7 +349,7 @@ export const KINDS = {
   },
   load: {
     type: 'doc', one: 'Загрузка автоклава', many: 'Автоклавы: загрузки', prefix: 'АК', icon: 'steam', stateField: 'state',
-    fields: { date: d('Дата', { req: 1, def: 'today' }), eq: r('Автоклав', 'equipment', { req: 1, filter: { type: 'autoclave' } }), start: dt('Начало', { req: 1 }), end: dt('Конец'), state: e('Состояние', [['plan', 'По плану', ''], ['run', 'Идёт запарка', 'warn'], ['done', 'Выгружен', 'ok']], { def: 'plan' }), batch: r('Заливка', 'batch'), press: n('Давление, атм'), temp: n('Температура, °C'), who: r('Оператор', 'employee', { filter: { dept: 'prod' } }), vol: n('м³', ro), mas: i('Массивов', ro), note: tx('Комментарий', { span: 2 }) },
+    fields: { date: d('Дата', { req: 1, def: 'today' }), eq: r('Автоклав', 'equipment', { req: 1, filter: { type: 'autoclave' } }), start: dt('Начало', { req: 1 }), end: dt('Конец'), state: e('Состояние', [['plan', 'По плану', ''], ['run', 'Идёт запарка', 'warn'], ['done', 'Выгружен', 'ok']], { def: 'plan' }), batch: r('Заливка', 'batch'), press: n('Давление, атм'), temp: n('Температура, °C'), who: r('Оператор', 'employee', { filter: { dept: 'prod' } }), vol: n('Объём, м³', ro), mas: i('Массивов', ro), note: tx('Комментарий', { span: 2 }) },
     tables: { lines: { label: 'Что внутри', req: 1, cols: { item: r('Продукция', 'item', { req: 1, filter: { type: 'product', grade: '1' }, w: 260 }), mas: i('Массивов', { req: 1, tot: 1 }), qty: n('м³', { ro: 1, tot: 1 }) } } },
     form: [['eq', 'date', 'start', 'end', 'state', 'batch', 'press', 'temp', 'who', 'note']], totals: ['mas', 'vol'], list: ['no', 'eq', 'start', 'end', 'mas', 'vol', 'state'], filters: ['state', 'eq'], sums: ['mas', 'vol'], base: ['output', 'lab'], prints: [],
   },

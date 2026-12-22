@@ -1,10 +1,12 @@
 // Рабочие места: главная, воронка, план производства, отгрузка, снабжение, банк.
-import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, monthStart, digits, orgKey, parseNum, parseDate } from './util.js';
+import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, plural, monthStart, digits, orgKey, parseNum, parseDate } from './util.js';
 import { STAGES } from './schema.js';
 import { needFor } from './rules.js';
 import { can, sees, canReport, isBoss } from './rights.js';
 import { remaining, nextService } from './service.js';
 
+/** Для подписей на главной тиыны не нужны. */
+const about = x => money(Math.round(x));
 const workday = (d, org) => { const n = Number(org?.workdays || 7); return n >= 7 || weekday(d) < n; };
 
 export class Work {
@@ -22,11 +24,11 @@ export class Work {
       const work = e.list('order', o => o.state === 'work' && my(o));
       tile('Заказов в работе', work.length, 'i', { sub: `осталось отгрузить ${qty(sum(work, o => e.shipped(o.id).left))} м³`, open: { list: 'order', where: { state: ['work'] } } });
       for (const o of work) { const left = e.shipped(o.id).left; if (o.ship < t && left > 0) add('bad', `Срок отгрузки прошёл: ${who(o.partner)}`, `заказ ${o.no}, до ${fdate(o.ship)}, осталось ${qty(left)} м³`, { kind: 'order', id: o.id }); }
-      if (isBoss(user)) for (const o of e.list('order', o => o.state === 'approve')) add('warn', `Согласовать заказ: ${who(o.partner)}`, `${o.no} на ${money(o.total)}`, { kind: 'order', id: o.id });
+      if (isBoss(user)) for (const o of e.list('order', o => o.state === 'approve')) add('warn', `Согласовать заказ: ${who(o.partner)}`, `${o.no} на ${about(o.total)}`, { kind: 'order', id: o.id });
     }
     if (can(user, 'deal')) {
       const open = e.list('deal', d => !['won', 'lost'].includes(d.stage) && my(d));
-      tile('Заявок в работе', open.length, 'i', { sub: money(sum(open, d => d.total)), open: { work: 'funnel' } });
+      tile('Заявок в работе', open.length, 'i', { sub: about(sum(open, d => d.total)), open: { work: 'funnel' } });
       for (const d of open) {
         const name = who(d.partner) || d.contact || d.phone || 'заявка';
         if (d.next && d.next <= t) add(d.next < t ? 'bad' : 'warn', `${d.step || 'Связаться'}: ${name}`, d.next < t ? `надо было ${fdate(d.next)}` : 'сегодня', { kind: 'deal', id: d.id });
@@ -42,18 +44,18 @@ export class Work {
     if (canReport(user, 'debts')) {
       let debt = 0, over = 0; const worst = [];
       for (const p of e.list('partner')) { if (mineOnly && p.manager !== user.id) continue; const s = e.settle(p.id); debt += s.debt; over += s.over; if (s.over > 0) worst.push([p, s]); }
-      tile('Долги клиентов', debt, 'm', { sub: over ? `просрочено ${money(over)}` : 'без просрочки', tone: over ? 'bad' : null, open: { report: 'debts' } });
-      for (const [p, s] of worst.sort((a, b) => b[1].over - a[1].over).slice(0, 5)) add('bad', `Просрочен долг: ${p.name}`, `${money(s.over)} с ${fdate(s.oldest)}`, { kind: 'partner', id: p.id });
+      tile('Долги клиентов', debt, 'm', { sub: over ? `просрочено ${about(over)}` : 'без просрочки', tone: over ? 'bad' : null, open: { report: 'debts' } });
+      for (const [p, s] of worst.sort((a, b) => b[1].over - a[1].over).slice(0, 5)) add('bad', `Просрочен долг: ${p.name}`, `${about(s.over)} с ${fdate(s.oldest)}`, { kind: 'partner', id: p.id });
     }
     if (sees(user, 'cost')) {
       tile('Деньги на счетах', sum([...L.balBy('1030', 'account').values(), ...L.balBy('1010', 'account').values()], x => x.v), 'm', { open: { report: 'cash' } });
       let rev = 0, vol = 0; const ms = monthStart(t), plan = e.org?.planM3;
       for (const x of L.entries) if (x.date >= ms && x.date <= t) { if (x.cr === '6010') { rev += x.v; vol += x.q; } else if (x.dr === '6020') { rev -= x.v; vol -= x.q; } }
-      tile('Продано за месяц', vol, 'n', { unit: 'м³', sub: `${money(rev)} без НДС${plan ? `, план ${qty(plan)} м³` : ''}`, pct: plan ? vol / plan * 100 : null, open: { report: 'sales' } });
+      tile('Продано за месяц', vol, 'n', { unit: 'м³', sub: `${about(rev)} без НДС${plan ? `, план ${qty(plan)} м³` : ''}`, pct: plan ? vol / plan * 100 : null, open: { report: 'sales' } });
     }
     if (can(user, 'batch') || can(user, 'output')) {
       const plan = e.list('plan', p => p.date === t)[0], out = e.list('output', o => o.posted && o.date === t), mas = sum(e.list('batch', b => b.posted && b.date === t), b => b.mas), now = nowISO().slice(0, 16);
-      tile('Залито сегодня', mas, 'i', { unit: 'массивов', sub: plan ? `план ${plan.mas}` : 'плана на сегодня нет', pct: plan?.mas ? mas / plan.mas * 100 : null, open: { work: 'plan' } });
+      tile('Залито сегодня', mas, 'i', { unit: plural(mas, 'массив', 'массива', 'массивов'), sub: plan ? `план ${plan.mas}` : 'плана на сегодня нет', pct: plan?.mas ? mas / plan.mas * 100 : null, open: { work: 'plan' } });
       tile('Выпущено сегодня', sum(out, o => o.vol + o.vol2), 'n', { unit: 'м³', sub: sum(out, o => o.bad) ? `бой ${qty(sum(out, o => o.bad))} м³` : 'без боя', open: { report: 'output' } });
       for (const l of e.list('load', l => l.state === 'run' && l.end <= now)) add('warn', `Пора выгружать: ${e.name('equipment', l.eq)}`, `запарка закончилась ${fdate(l.end)} в ${l.end.slice(11)}`, { kind: 'load', id: l.id });
       for (const q of e.list('equipment')) {
@@ -69,8 +71,8 @@ export class Work {
     }
     if (can(user, 'payout')) {
       const req = e.list('payout', p => p.state === 'req'), ok = e.list('payout', p => p.state === 'ok' && !p.posted);
-      if (isBoss(user) && req.length) add('warn', `Согласовать платежи: ${req.length}`, money(sum(req, p => p.sum)), { list: 'payout', where: { state: ['req'] } });
-      if (can(user, 'payout', 'p') && ok.length) add('warn', `Оплатить согласованные платежи: ${ok.length}`, money(sum(ok, p => p.sum)), { list: 'payout', where: { state: ['ok'] } });
+      if (isBoss(user) && req.length) add('warn', `Согласовать платежи: ${req.length}`, about(sum(req, p => p.sum)), { list: 'payout', where: { state: ['req'] } });
+      if (can(user, 'payout', 'p') && ok.length) add('warn', `Оплатить согласованные платежи: ${ok.length}`, about(sum(ok, p => p.sum)), { list: 'payout', where: { state: ['ok'] } });
     }
     if (can(user, 'order') || can(user, 'output')) {
       const x = [], a = new Map(), b = new Map(), from = addDays(t, -13);
@@ -114,7 +116,7 @@ export class Work {
     for (const b of e.all('batch')) if (b.posted && !b._del && b.date >= addDays(t, -2)) for (const l of b.lines) { if (m.has(l.item)) at(l.item).wip += l.qty; if (b.date === t) poured.set(l.item, (poured.get(l.item) || 0) + l.qty); }
     for (const o of e.all('output')) if (o.posted && !o._del && o.date >= addDays(t, -1)) for (const l of o.lines) if (m.has(l.item)) at(l.item).wip -= (l.q1 || 0) + (l.q2 || 0) + (l.bad || 0);
     for (const p of e.all('plan')) if (!p._del && p.date >= t) for (const l of p.lines) { if (!m.has(l.item)) continue; let q = l.qty; if (p.date === t) { const d = Math.min(q, poured.get(l.item) || 0); poured.set(l.item, (poured.get(l.item) || 0) - d); q -= d; } at(l.item).plan = r3(at(l.item).plan + q); }
-    return [...m.values()].map(x => { const it = e.get('item', x.item); x.wip = r3(Math.max(0, x.wip)); return { ...x, name: it.name, n: it.n || 0, free: r3(x.have - x.need), deficit: r3(Math.max(0, x.need - x.have - x.wip - x.plan)) }; }).sort((a, b) => b.deficit - a.deficit || b.need - a.need || cmp(a.name, b.name));
+    return [...m.values()].map(x => { const it = e.get('item', x.item); x.wip = r3(Math.max(0, x.wip)); const rest = x.have + x.wip + x.plan - x.need, min = it.min || 0; return { ...x, name: it.name, n: it.n || 0, min, free: r3(x.have - x.need), deficit: r3(Math.max(0, -rest)), refill: r3(Math.max(0, min - Math.max(0, rest))) }; }).sort((a, b) => b.deficit - a.deficit || b.need - a.need || cmp(a.name, b.name));
   }
   capacity() {
     const e = this.eng, eqs = e.list('equipment', x => x.type === 'autoclave' && x.state !== 'off').sort((a, b) => cmp(a.name, b.name)).map(x => ({ id: x.id, name: x.name, mas: x.mas || 0, hours: x.hours || 12, state: x.state }));
@@ -138,18 +140,21 @@ export class Work {
     const e = this.eng, t = today(), org = e.org || {}, { capDay, masVol } = this.capacity();
     if (!masVol) fail('В настройках завода не указан выход годного с массива, м³');
     if (!capDay) fail('Нет работающих автоклавов — проверьте справочник оборудования');
-    const queue = this.demand().filter(x => x.deficit > 0).sort((a, b) => cmp(a.first, b.first) || b.deficit - a.deficit).map(x => ({ item: x.item, name: x.name, mas: Math.ceil(x.deficit / masVol - 1e-6), first: x.first }));
+    // сначала то, чего не хватает под заказы, потом — пополнение минимального остатка
+    const up = v => Math.ceil(v / masVol - 1e-6), dem = this.demand(), queue = [
+      ...dem.filter(x => x.deficit > 0).sort((a, b) => cmp(a.first, b.first) || b.deficit - a.deficit).map(x => ({ item: x.item, name: x.name, mas: up(x.deficit), note: `под заказы до ${fdate(x.first)}` })),
+      ...dem.filter(x => up(x.deficit + x.refill) > up(x.deficit)).sort((a, b) => b.refill - a.refill).map(x => ({ item: x.item, name: x.name, mas: up(x.deficit + x.refill) - up(x.deficit), note: 'в запас' }))];
     const busy = new Set(e.list('plan', p => p.date >= t).map(p => p.date)), out = [];
     let d = t, guard = 0;
     while (queue.length && out.length < Math.min(Number(days) || 7, 31) && guard++ < 120) {
       if (workday(d, org) && !busy.has(d)) {
         let cap = capDay; const lines = [];
-        while (cap > 0 && queue.length) { const q = queue[0], n = Math.min(cap, q.mas); lines.push({ item: q.item, name: q.name, mas: n, qty: r3(n * masVol), note: q.first ? `под заказы до ${fdate(q.first)}` : null }); cap -= n; q.mas -= n; if (!q.mas) queue.shift(); }
+        while (cap > 0 && queue.length) { const q = queue[0], n = Math.min(cap, q.mas), l = lines.find(x => x.item === q.item); if (l) { l.mas += n; l.qty = r3(l.mas * masVol); l.note += ' и ' + q.note; } else lines.push({ item: q.item, name: q.name, mas: n, qty: r3(n * masVol), note: q.note }); cap -= n; q.mas -= n; if (!q.mas) queue.shift(); }
         out.push({ date: d, lines, mas: sum(lines, l => l.mas), vol: r3(sum(lines, l => l.qty)) });
       }
       d = addDays(d, 1);
     }
-    return { days: out, capDay, masVol, left: sum(queue, q => q.mas), note: !out.length ? 'Под заказы всего хватает: склад, производство и уже готовые планы покрывают спрос.' : queue.length ? 'Мощности на выбранный срок не хватает — часть спроса осталась без плана.' : '' };
+    return { days: out, capDay, masVol, left: sum(queue, q => q.mas), note: !out.length ? 'Всего хватает: склад, производство и уже готовые планы покрывают заказы и минимальный остаток.' : queue.length ? 'Мощности на выбранный срок не хватает — часть спроса осталась без плана.' : '' };
   }
   applyplan({ days } = {}, user) {
     const e = this.eng; let made = 0;
@@ -203,7 +208,7 @@ export class Work {
     for (const it of e.list('item', i => ['material', 'pack', 'spare', 'goods'].includes(i.type) && !i.off)) {
       const have = r3(L.qtyOn(it.id)), daily = (used.get(it.id) || 0) / 30, nd = planned ? need.get(it.id) || 0 : r3(daily * days), min = it.min || 0, incoming = inc.get(it.id) || 0, lead = it.lead || 0;
       if (!have && !nd && !min && !incoming && !daily) continue;
-      const step = it.unit === 'шт' || it.unit === 'мешок' ? 10 : 1;
+      const step = it.unit === 'шт' || it.unit === 'меш.' ? 10 : 1;
       let buy = Math.max(0, nd + min - have - incoming); buy = buy > 0 ? Math.ceil(buy / step - 1e-9) * step : 0;
       const price = it.price || r2(L.avg(it.id) * (1 + e.vatNow() / 100)), left = daily > 0 ? Math.floor(Math.max(0, have) / daily) : null;
       rows.push({ item: it.id, name: it.name, unit: it.unit, have, need: r3(nd), incoming, min, buy, daily: r3(daily), daysLeft: left, lead, supplier: it.supplier || null, supplierName: e.name('partner', it.supplier), price, sum: r2(buy * price), tone: have < 0 ? 'bad' : buy > 0 && left != null && left <= lead ? 'bad' : buy > 0 ? 'warn' : null });

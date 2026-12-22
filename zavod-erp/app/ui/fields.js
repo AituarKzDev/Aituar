@@ -70,7 +70,7 @@ export function editor(F, o) {
     }
     case 'b': { const inp = h('input', { ...at, type: 'checkbox', role: 'switch', checked: !!o.value, onchange: () => fire(inp.checked) }); return { el: h('span.sw', inp, h('i')), input: inp, focus: () => inp.focus(), set(v) { inp.checked = !!v; } }; }
     case 'e': {
-      const few = !o.small && F.opts.length <= 4 && F.opts.length > 1 && F.opts.reduce((a, x) => a + x[1].length, 0) <= 40;
+      const few = !o.small && F.opts.length <= 3 && F.opts.length > 1 && F.opts.reduce((a, x) => a + x[1].length, 0) <= (F.span > 1 ? 48 : 20) && (F.opts.length < 3 || F.span > 1 || F.opts.every(x => x[1].length <= 6));
       if (few) {
         const name = 'seg' + Math.random().toString(36).slice(2), box = h('div.seg', { role: 'radiogroup', 'aria-label': F.label }, F.opts.map(([v, t]) => h('label', h('input', { type: 'radio', name, value: v, checked: o.value === v, onchange: () => fire(v) }), h('span', t))));
         return { el: box, input: box, focus: () => box.querySelector('input:checked, input')?.focus(), set(v) { for (const r of box.querySelectorAll('input')) r.checked = r.value === v; } };

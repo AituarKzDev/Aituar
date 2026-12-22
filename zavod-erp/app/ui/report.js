@@ -9,12 +9,12 @@ import { periodDates } from './list.js';
 import { REPORTS } from '../core/reports.js';
 import { canReport } from '../core/rights.js';
 import { KINDS, opt } from '../core/schema.js';
-import { today } from '../core/util.js';
+import { today, fdate } from '../core/util.js';
 
 const PER = [['week', 'Эта неделя'], ['pweek', 'Прошлая неделя'], ['month', 'Этот месяц'], ['prev', 'Прошлый месяц'], ['30', '30 дней'], ['90', '90 дней'], ['year', 'Этот год'], ['all', 'Всё время'], ['own', 'Свой период…']];
 export async function reportView(tab) {
   const name = tab.name, R = REPORTS[name]; if (!R || !canReport(S.user, name)) return put(tab.el, empty('Нет доступа к этому отчёту'));
-  let p = start(tab.opts?.params), seq = 0, last = null; const bar = h('div.filters'), out = h('div.report');
+  let p = start(tab.opts?.params), seq = 0, last = null; const exact = ['recon', 'entries', 'tb', 'balance'].includes(name); const bar = h('div.filters'), out = h('div.report');
   function start(x = {}) { const r = {}; for (const q of R.params) if (q.def) r[q.name] = q.def; return { ...r, ...x }; }
   const set = (k, v) => { if (v == null || v === '') delete p[k]; else p[k] = v; if (k === 'partner') delete p.contract; draw(); load(); };
   function draw() {
@@ -28,7 +28,7 @@ export async function reportView(tab) {
     const my = ++seq; if (!last) put(out, spinner()); else out.classList.add('wait');
     try {
       if (p.partner && nameOf('partner', p.partner) === '…') { const c = await call('get', { kind: 'partner', id: p.partner }); S.names.set('partner:' + p.partner, c.obj.name); draw(); }
-      const r = await call('report', { name, params: p }); if (my !== seq) return; last = r; put(out, r.blocks.map(block)); pr.hidden = !r.print;
+      const r = await call('report', { name, params: p }); if (my !== seq) return; last = r; put(out, r.blocks.map(b => block(b, { exact }))); pr.hidden = xl.hidden = !r.blocks.some(b => b.type !== 'text'); const q = R.params.find(q => q.req && !p[q.name]); if (q) put(out, empty(r.blocks[0]?.text || '', btn(q.ref === 'partner' ? 'Выбрать клиента' : 'Выбрать: ' + q.label.toLowerCase(), () => bar.querySelector('.pill.need')?.click(), { cls: 'main' })));
     } catch (e) { if (my === seq) { last = null; put(out, empty(e.message)); } } finally { if (my === seq) out.classList.remove('wait'); }
   }
   async function excel() {
@@ -36,7 +36,9 @@ export async function reportView(tab) {
     const cell = (c, v) => c.t === 'd' ? { d: v } : Array.isArray(v) ? opt(KINDS[v[0]].fields[KINDS[v[0]].stateField], v[1])?.[1] : v ?? '';
     await download(`${R.title} ${today()}.xlsx`, await makeXlsx(T.map((b, i) => ({ name: b.title || 'Таблица ' + (i + 1), rows: [b.cols.map(c => c.label), ...b.rows.map(r => b.cols.map(c => r._bold ? { b: r[c.name] ?? '' } : cell(c, r[c.name]))), ...(b.sums ? [b.cols.map((c, i) => ({ b: b.sums[c.name] ?? (i === 0 ? 'Итого' : '') }))] : [])] })))).catch(oops);
   }
-  const pr = btn('Печать', () => printForm(last.print.kind, { data: last.print.data }), { ic: 'print' }); pr.hidden = true;
-  put(tab.el, h('div.page.wide', h('div.bar', h('div', h('h1', R.title), h('p.hint', R.about)), h('div.grow'), pr, btn('Excel', excel, { ic: 'excel', title: 'Сохранить таблицы в Excel' })), bar, out));
+  const pr = btn('Печать', () => last.print ? printForm(last.print.kind, { data: last.print.data }) : printForm('report', { data: { title: R.title, sub: about(), blocks: last.blocks, exact } }), { ic: 'print' }); pr.hidden = true;
+  const xl = btn('Excel', excel, { ic: 'excel', title: 'Сохранить таблицы в Excel' }); xl.hidden = true;
+  const about = () => R.params.map(q => { if (q.t === 'period') { const [a, b] = p.from && p.to ? [p.from, p.to] : periodDates(p.period); return a && b && p.period !== 'all' ? `с ${fdate(a)} по ${fdate(b > today() ? today() : b)}` : 'за всё время'; } return !p[q.name] ? '' : q.t === 'e' ? `${q.label}: ${opt(q, p[q.name])?.[1]}` : `${q.label}: ${nameOf(q.ref, p[q.name])}`; }).filter(Boolean).join('. ') || 'на ' + fdate(today());
+  put(tab.el, h('div.page.wide', h('div.bar', h('div', h('h1', R.title), h('p.hint', R.about)), h('div.grow'), pr, xl), bar, out));
   tab.refresh = () => load(); tab.reopen = o => { if (o.params) { p = start(o.params); last = null; draw(); load(); } }; draw(); await load();
 }

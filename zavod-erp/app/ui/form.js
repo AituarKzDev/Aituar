@@ -32,9 +32,10 @@ const ACTION = { create: 'Создание', edit: 'Изменение', post: '
 export function mountForm(host, kind, pack, { tab, mini } = {}) {
   const K = KINDS[kind]; let o, P, isNew, ro, dirty = false, ver = 0, key = newKey(), sub = 'doc', busy = false, stale = false;
   let ctl = [], tbls = [], after = [];
+  const full = o => (kind === 'contract' ? 'Договор ' : '') + titleOf(kind, o);
   const extra = () => (S.org.extra?.[kind] || []).map(x => ({ ...x, name: x.key }));
 
-  function apply(p, keepSub) { P = p; o = p.obj; isNew = !o.rev; ro = !P.can.w || !!o._del || (!!o.posted && !P.can.p); dirty = stale = false; ver++; key = newKey(); if (!keepSub) sub = 'doc'; tab?.setDirty(false); tab?.setTitle(isNew ? K.one + ' — создание' : titleOf(kind, o)); draw(); if (o.partner && SELL.includes(kind)) card('partner', o.partner); }
+  function apply(p, keepSub) { P = p; o = p.obj; isNew = !o.rev; ro = !P.can.w || !!o._del || (!!o.posted && !P.can.p); dirty = stale = false; ver++; key = newKey(); if (!keepSub) sub = 'doc'; tab?.setDirty(false); tab?.setTitle(isNew ? K.one + ' — создание' : full(o)); draw(); if (o.partner && SELL.includes(kind)) card('partner', o.partner); }
   const touch = () => { ver++; if (!dirty) { dirty = true; tab?.setDirty(true); actions(); } };
   const recalc = () => { calc(kind, o, ctx); sync(); };
   const sync = () => { for (const c of ctl) c.sync(); for (const t of tbls) t.sync(); for (const f of after) f(); };
@@ -63,7 +64,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     }
     const vis = () => { if (F.show) c.w.hidden = !F.show(get()); }; vis(); ctl.push(c); return c.w;
   }
-  const known = n => K.fields[n] && !(K.totals || []).includes(n) && n !== K.stateField ? box(n, K.fields[n]) : n === K.stateField && !K.fields[n].ro ? box(n, K.fields[n]) : null;
+  const known = n => K.fields[n] && !(K.fields[n].ro && (K.totals || []).includes(n)) && n !== K.stateField ? box(n, K.fields[n]) : n === K.stateField && !K.fields[n].ro ? box(n, K.fields[n]) : null;
   function group(g) {
     const b = Array.isArray(g) ? { f: g } : g, list = b.f.map(known).filter(Boolean); if (!list.length) return null;
     const grid = h('div.fields', list); if (!b.t) return h('section.grp', grid);
@@ -90,7 +91,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     const add = (el, ...k) => { for (const x of k) if (x) el.append(x); };
     const syncT = () => {
       const L = o[t] || []; while (rows.length > L.length) rows.pop().tr.remove(); while (rows.length < L.length) { const r = rowEl(rows.length); rows.push(r); tb.append(r.tr); }
-      L.forEach((x, i) => { for (const [c] of cols) rows[i].cells[c].set(x[c]); if (SELL.includes(kind) && rows[i].cells.qty?.note) { const it = ctx.get('item', x.item), full = isM3(it) && it.n && x.qty ? r3(palletsFor(it, x.qty) * it.n) : 0; put(rows[i].cells.qty.note, full && Math.abs(full - x.qty) > 0.0005 && h('button.link.tiny', { type: 'button', title: 'Округлить до целого числа поддонов', onclick: () => { cell(i, 'qty', full); } }, 'до поддона: ' + qty(full))); } });
+      L.forEach((x, i) => { for (const [c] of cols) rows[i].cells[c].set(x[c]); if (SELL.includes(kind) && rows[i].cells.qty?.note) { const it = ctx.get('item', x.item), full = isM3(it) && it.n && x.qty ? r3(palletsFor(it, x.qty) * it.n) : 0; put(rows[i].cells.qty.note, full > 0 && Math.abs(full - x.qty) > 0.0005 && h('button.link.tiny', { type: 'button', title: 'Округлить до целого числа поддонов', onclick: () => { cell(i, 'qty', full); } }, 'до поддона: ' + qty(full))); } });
       if (hasTot) put(foot, L.length > 1 && h('tr', cols.map(([c, F], k) => { const v = F.tot === 1 ? sum(L, x => x[c]) : F.tot ? o[F.tot] : null; return h('td', { class: isNum(F) ? 'r' : '', data: { l: F.label } }, F.tot && v ? numText({ ...F, t: F.t }, v) : k === 0 ? 'Итого' : ''); }), !lock && h('td')));
       if (kind === 'price') cols.forEach(([c], k) => { if (/^p\d$/.test(c)) ths[k].textContent = c === 'p0' ? `до ${qty(o.m1) || '…'} м³` : `от ${qty(o['m' + c[1]]) || '…'} м³`; });
       info.textContent = L.length > 7 ? count(L.length, 'строка', 'строки', 'строк') : '';
@@ -176,7 +177,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     ctl = []; tbls = []; after = [];
     if (mini) { put(host, h('div.form.mini', K.form.map(group), extra().length ? h('section.grp', h('div.fields', extra().map(x => box(x.key, x)))) : null)); return; }
     const st = K.stateField && o[K.stateField] ? stateChip([kind, o[K.stateField]]) : null, subs = [['doc', K.type === 'doc' ? 'Документ' : 'Карточка']]; if (!isNew) { if (K.posts && sees(S.user, 'cost')) subs.push(['entries', 'Проводки']); if (K.type === 'doc') subs.push(['links', 'Цепочка']); subs.push(['history', 'История']); }
-    put(head, h('div.doc-title', K.type === 'doc' && !isNew ? mark(kind, o) : h('span.st', icon(K.icon)), h('h1', isNew ? K.one : titleOf(kind, o)), K.type === 'doc' && !isNew && !K.title && h('span.when', 'от ' + fdate(o.date)), isNew && chip('Новый', 'info'), st, K.posts && !isNew && !o._del && chip(o.posted ? 'Проведён' : 'Не проведён', o.posted ? 'ok' : 'warn'), o._del && chip('Удалён', 'bad')), subs.length > 1 && h('nav.subs', { 'aria-label': 'Части карточки' }, subs.map(([v, l]) => h('button', { type: 'button', class: v === sub ? 'on' : '', 'aria-pressed': v === sub ? 'true' : 'false', onclick: () => { sub = v; draw(); } }, l))));
+    put(head, h('div.doc-title', K.type === 'doc' && !isNew ? mark(kind, o) : h('span.st', icon(K.icon)), h('h1', isNew ? K.one : full(o)), K.type === 'doc' && !isNew && !K.title && h('span.when', 'от ' + fdate(o.date)), isNew && chip('Новый', 'info'), st, K.posts && !isNew && !o._del && chip(o.posted ? 'Проведён' : 'Не проведён', o.posted ? 'ok' : 'warn'), o._del && chip('Удалён', 'bad')), subs.length > 1 && h('nav.subs', { 'aria-label': 'Части карточки' }, subs.map(([v, l]) => h('button', { type: 'button', class: v === sub ? 'on' : '', 'aria-pressed': v === sub ? 'true' : 'false', onclick: () => { sub = v; draw(); } }, l))));
     actions(); put(side); if (sub === 'doc') doc(); else part();
     put(host, h('div.page.form', head, bar, h('div.cols', body, side))); if (sub === 'doc') pan();
   }

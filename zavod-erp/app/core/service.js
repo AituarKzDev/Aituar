@@ -313,8 +313,8 @@ const PANEL = {
       const pal = e.ledger.balance('1351', { partner: o.id }).q; if (pal) money1.push(row('Поддонов у клиента', pal, 'i'));
       r.push({ title: 'Взаиморасчёты', rows: money1, open: { report: 'recon', params: { partner: o.id } }, openLabel: 'Акт сверки' });
     }
-    const sup = -e.ledger.balance('3310', { partner: o.id }).v;
-    if (o.role !== 'client' || sup) r.push({ title: 'Как поставщик', rows: [sup >= 0 ? row('Мы должны', sup, 'm') : row('Наш аванс', -sup, 'm')] });
+    const w = e.owe(o.id);
+    if (o.role !== 'client' || w.debt || w.adv) r.push({ title: 'Как поставщик', rows: [w.adv && !w.debt ? row('Наш аванс', w.adv, 'm') : row('Мы должны', w.debt, 'm'), ...(w.over ? [row('Срок оплаты прошёл', w.over, 'm', 'bad'), row('Самый старый срок', w.oldest, 'd', 'bad')] : [])] });
     const byDate = (a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : a._at < b._at ? 1 : -1;
     if (can(user, 'contract')) r.push(...links('Договоры', e.linked('partner', o.id, 'contract'), c => ({ kind: 'contract', id: c.id, text: titleOf('contract', c), sub: c.terms === 'defer' ? `отсрочка ${c.days || 0} дн.` : 'предоплата' })));
     if (can(user, 'order')) r.push(...links('Последние заказы', e.linked('partner', o.id, 'order').sort(byDate).slice(0, 6), x => ({ kind: 'order', id: x.id, text: `${x.no} от ${fdate(x.date)}`, sub: `${qty(x.vol)} м³ · ${money(x.total)}`, state: ['order', x.state] })));

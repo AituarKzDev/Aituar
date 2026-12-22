@@ -58,8 +58,8 @@ export function seedBase(eng, { name = 'Завод газоблока', user = n
     S('item', { id: 'it-b2', name: 'Газоблок D500 II сорт', type: 'product', unit: 'м³', price: PRICES.second, grade: '2', dens: 500, n: 1.2, weight: 650 });
     for (const [id, th, pcs, n] of BLOCKS) S('item', { id: 'it-' + id, name: `Газоблок D500 625×300×${th}`, type: 'product', unit: 'м³', price: PRICES.p0, grade: '1', pair: 'it-b2', dens: 500, cls: 'B2,5', frost: 'F25', l: 625, h: 300, th, pcs, n, recipe: 'rc-d500', weight: 650 });
     S('item', { id: 'it-pallet', name: 'Поддон 800×1200', type: 'pack', unit: 'шт', price: 2200, weight: 20 });
-    S('item', { id: 'it-glue', name: 'Клей для газоблока, 25 кг', type: 'goods', unit: 'мешок', price: PRICES.glue, weight: 25 });
-    S('item', { id: 'it-unload', name: 'Разгрузка манипулятором', type: 'service', unit: 'услуга', price: PRICES.unload });
+    S('item', { id: 'it-glue', name: 'Клей для газоблока, 25 кг', type: 'goods', unit: 'меш.', price: PRICES.glue, weight: 25 });
+    S('item', { id: 'it-unload', name: 'Разгрузка манипулятором', type: 'service', unit: 'усл.', price: PRICES.unload });
     S('equipment', { id: 'eq-ak1', name: 'Автоклав № 1', type: 'autoclave', mas: 12, hours: 11.5, state: 'ok', every: 30 });
     S('equipment', { id: 'eq-ak2', name: 'Автоклав № 2', type: 'autoclave', mas: 12, hours: 11.5, state: 'ok', every: 30 });
     const block = p => BLOCKS.map(([id]) => ({ item: 'it-' + id, p0: p.p0, p1: p.p1, p2: p.p2, p3: p.p3 }));
