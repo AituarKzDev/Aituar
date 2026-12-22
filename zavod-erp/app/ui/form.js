@@ -2,7 +2,7 @@
 import { h, icon, put, btn, chip, menu, toast, oops, $, $$, later, local, spinner, dialog, ask, field } from './dom.js';
 import { S, T, call, ctx, card, nameOf, newKey, on } from './api.js';
 import { editor, show, isNum, numText, find, setMaker } from './fields.js';
-import { go, create, open, close, current } from './shell.js';
+import { go, create, open, close, current, keep } from './shell.js';
 import { panelBlock, stateChip, val, pallets } from './blocks.js';
 import { mark } from './list.js';
 import { PRINTS, printForm, printsFor } from './print.js';
@@ -16,7 +16,8 @@ let uidn = 0;
 
 export async function formView(tab) {
   const kind = tab.name; if (!KINDS[kind]) throw Object.assign(new Error('Такой страницы нет'), { user: true });
-  const pack = tab.type === 'n' ? await call('make', { kind, ...tab.opts }) : await call('get', { kind, id: tab.id });
+  const { draft, ...o } = tab.opts, make = x => call('make', { kind, ...x });
+  const pack = tab.type !== 'n' ? await call('get', { kind, id: tab.id }) : draft ? await make(o).catch(() => make()) : await make(o);
   mountForm(tab.el, kind, pack, { tab });
 }
 /** Создать запись в окне, не уходя с текущего документа. */
@@ -36,7 +37,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
   const extra = () => (S.org.extra?.[kind] || []).map(x => ({ ...x, name: x.key }));
 
   function apply(p, keepSub) { P = p; o = p.obj; isNew = !o.rev; ro = !P.can.w || !!o._del || (!!o.posted && !P.can.p); dirty = stale = false; ver++; key = newKey(); if (!keepSub) sub = 'doc'; tab?.setDirty(false); tab?.setTitle(isNew ? K.one + ' — создание' : full(o)); draw(); if (o.partner && SELL.includes(kind)) card('partner', o.partner); }
-  const touch = () => { ver++; if (!dirty) { dirty = true; tab?.setDirty(true); actions(); } };
+  const touch = () => { ver++; if (!dirty) { dirty = true; tab?.setDirty(true); actions(); } if (tab) keep(); };
   const recalc = () => { calc(kind, o, ctx); sync(); };
   const sync = () => { for (const c of ctl) c.sync(); for (const t of tbls) t.sync(); for (const f of after) f(); };
 
@@ -206,7 +207,9 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
   if (tab) {
     tab.keys = { save: () => { if (P.can.w && !o._del && !ro) return save(); }, post: () => { if (K.posts && !o.posted && P.can.p) return save(true); return P.can.w && !ro ? save() : null; } };
     const again = async () => { if (isNew) return; let r; try { r = await call('get', { kind, id: o.id }); } catch { return; } if (r.obj.rev !== o.rev) { if (!dirty) { apply(r, true); return; } if (!stale) { stale = true; toast(`Запись «${titleOf(kind, o)}» изменил другой пользователь`, 'warn', { action: 'Показать свежую', onaction: () => apply(r, true), ms: 20000 }); } } else if (!dirty && sub === 'doc') { P.panel = r.panel; P.acts = r.acts; pan(); actions(); } };
-    tab.refresh = again; tab.reopen = () => {};
+    tab.refresh = again; tab.reopen = () => {}; tab.draft = () => ({ obj: o, key });
+    // не успели записать до обновления страницы: возвращаем как было и сверяем, не изменил ли запись кто-то другой
+    const d = tab.opts.draft; if (d) { delete tab.opts.draft; if (ro) toast(`«${titleOf(kind, o)}» больше нельзя изменить, незаписанные правки не вернулись`, 'warn'); else { o = d.obj; key = d.key || key; isNew = !o.rev; draw(); touch(); recalc(); again(); } }
   }
   return { save, obj: () => o };
 }

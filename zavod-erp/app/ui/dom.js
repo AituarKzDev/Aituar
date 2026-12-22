@@ -26,6 +26,7 @@ export const later = (fn, ms = 250) => { let t; const f = (...a) => { clearTimeo
 export const local = {
   get(k, d) { try { const v = localStorage.getItem('zp-' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { v == null ? localStorage.removeItem('zp-' + k) : localStorage.setItem('zp-' + k, JSON.stringify(v)); return true; } catch { return false; } },
+  keys(p) { try { return Object.keys(localStorage).filter(k => k.startsWith('zp-' + p)).map(k => k.slice(3)); } catch { return []; } },
 };
 
 // ————— значки —————

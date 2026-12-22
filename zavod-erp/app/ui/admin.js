@@ -1,7 +1,7 @@
 // Служебные страницы: загрузка из Excel, свои поля, журнал действий, резервные копии, подсказки.
 import { h, icon, put, btn, chip, toast, oops, spinner, empty, dialog, ask, field } from './dom.js';
 import { S, T, call, nameOf, newKey, boot, emit } from './api.js';
-import { go, open } from './shell.js';
+import { go, open, forget } from './shell.js';
 import { historyList } from './form.js';
 import { pickPop } from './fields.js';
 import { readTable, csv, pickFile, saveTable } from './xlsx.js';
@@ -90,5 +90,5 @@ export const adminView = tab => VIEWS[tab.name] ? VIEWS[tab.name](tab) : put(tab
 /** Закончили знакомство с примером: убрать вымышленные данные и начать свой завод. */
 export async function startClean() {
   const nm = h('input.inp', { type: 'text', placeholder: 'ТОО «Название»' }), w = h('input.inp', { type: 'text', placeholder: 'начать чисто' });
-  return dialog({ title: 'Начать свой завод', body: [h('p', 'Все вымышленные клиенты, документы и пользователи удалятся. Останется ваш вход, примерный прайс и рецептура. Перед этим программа сделает резервную копию.'), field('Название завода', nm, { wide: 1 }), field('Для подтверждения напишите: начать чисто', w, { wide: 1 })], buttons: [{ label: 'Отмена' }, { label: 'Удалить пример и начать', danger: true, run: async () => { await T.raw('reset', { name: nm.value, confirm: w.value }); location.hash = ''; location.reload(); } }] });
+  return dialog({ title: 'Начать свой завод', body: [h('p', 'Все вымышленные клиенты, документы и пользователи удалятся. Останется ваш вход, примерный прайс и рецептура. Перед этим программа сделает резервную копию.'), field('Название завода', nm, { wide: 1 }), field('Для подтверждения напишите: начать чисто', w, { wide: 1 })], buttons: [{ label: 'Отмена' }, { label: 'Удалить пример и начать', danger: true, run: async () => { await T.raw('reset', { name: nm.value, confirm: w.value }); forget(); location.hash = ''; location.reload(); } }] });
 }

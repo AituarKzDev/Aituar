@@ -32,11 +32,12 @@ const server = {
 };
 
 // ————— демо в браузере: тот же учёт, только данные лежат в памяти вкладки —————
+const wipe = () => { for (const k of ['demo', 'tabs', ...local.keys('draft-')]) local.set(k, null); };
 const demo = {
   async start() {
     if (this.svc) return;
     const [{ Engine }, { Service }, D] = await Promise.all([import('../core/engine.js'), import('../core/service.js'), import('../core/demo.js')]);
-    let kept = local.get('demo'); if (kept?.day !== today()) { kept = null; local.set('demo', null); local.set('tabs', null); }
+    let kept = local.get('demo'); if (kept?.day !== today()) { kept = null; wipe(); }
     const now = kept?.now || nowISO().slice(0, 16); this.now = now; this.over = new Map(); this.log = kept?.log || [];
     const eng = this.eng = new Engine(null); D.seedDemo(eng, { now });
     if (kept) { eng.load(kept.objs.map(([kind, obj]) => ({ kind, obj })), true); for (const [k, o] of kept.objs) this.over.set(k + ':' + o.id, [k, o]); }
@@ -51,7 +52,7 @@ const demo = {
   async raw(name, p) {
     if (name === 'state') { await this.start(); return { ready: true, demo: true, user: this.me, org: this.eng.org }; }
     if (name === 'be') { this.me = this.eng.get('user', p.id); local.set('demoUser', p.id); return {}; }
-    if (name === 'reset') { local.set('demo', null); local.set('tabs', null); location.hash = ''; location.reload(); return {}; }
+    if (name === 'reset') { wipe(); location.hash = ''; location.reload(); return {}; }
     throw new UserError('В демо это отключено. В рабочей программе на вашем компьютере это работает.');
   },
   live() {}, stop() {},

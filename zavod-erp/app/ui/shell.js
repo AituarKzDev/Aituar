@@ -4,6 +4,7 @@ import { S, T, call, on, emit, boot } from './api.js';
 import { KINDS } from '../core/schema.js';
 import { can, canReport, isBoss, ROLES } from '../core/rights.js';
 import { REPORTS } from '../core/reports.js';
+import { count } from '../core/util.js';
 
 // ————— меню: раздел → страницы. l — список, r — отчёт, w — рабочее место, s — служебная —————
 export const WORK = { funnel: ['Воронка продаж', 'funnel', 'deal'], ship: ['Доска отгрузок', 'truck', 'shipment'], plan: ['План и автоклавы', 'calendar', 'plan'], supply: ['Что закупить', 'cart', 'purchase'], bank: ['Выписка банка', 'bank', 'payin', 'p'], sale: ['Быстрая продажа', 'bolt', 'order', 'w'] };
@@ -55,7 +56,7 @@ export const create = (kind, opts = {}) => go(`n-${kind}-${Date.now().toString(3
 function add(route, opts = {}, lazy) {
   const p = parse(route), info = pageInfo(route), card = p.type === 'd' || p.type === 'n', el = h('section.view', { hidden: true, 'aria-label': info.label });
   const t = { route, ...p, opts, el, title: names()[route] || (card ? KINDS[p.name]?.one : info.label) || '…', ic: card ? KINDS[p.name]?.icon : info.ic, dirty: false, stale: false, used: 0, scroll: 0, keys: {} };
-  t.setTitle = (title, ic) => { t.title = title; if (ic) t.ic = ic; if (t.type === 'd') keepTitle(t.route, title); paint(); }; t.setDirty = d => { if (t.dirty !== !!d) { t.dirty = !!d; paint(); } };
+  t.setTitle = (title, ic) => { t.title = title; if (ic) t.ic = ic; if (t.type === 'd') keepTitle(t.route, title); paint(); }; t.setDirty = d => { if (t.dirty !== !!d) { t.dirty = !!d; paint(); } keep(); };
   /** Новый документ записан — вкладка получает постоянный адрес. */
   t.rename = r => { const old = tabs.find(x => x.route === r && x !== t); if (old) drop(old); t.route = r; Object.assign(t, parse(r)); if (cur === t) history.replaceState(null, '', '#' + r); save(); };
   /** Содержимое. Вкладки, оставшиеся с прошлого раза, загружаются, только когда на них перейдут. */
@@ -76,9 +77,23 @@ export async function close(t = cur, force) {
   if (!force && t.dirty) { const r = await dialog({ title: 'Сохранить изменения?', body: h('p', `«${t.title}» изменён, но не записан.`), buttons: [{ label: 'Не сохранять', value: 'no' }, { label: 'Записать', main: true, value: 'yes' }] }); if (!r) return false; if (r === 'yes' && !(await t.keys.save?.())) return false; }
   const i = tabs.indexOf(t); drop(t); if (cur === t) { cur = null; const n = tabs.slice().sort((a, b) => b.used - a.used)[0]; n ? show(n) : go('home'); } else paint(); return i >= 0;
 }
-function drop(t) { const i = tabs.indexOf(t); if (i >= 0) tabs.splice(i, 1); t.ondrop?.(); t.el.remove(); save(); }
+function drop(t) { const i = tabs.indexOf(t); if (i >= 0) tabs.splice(i, 1); t.ondrop?.(); t.el.remove(); save(); keep(); }
 export const current = () => cur;
 const save = later(() => local.set('tabs', { user: S.user?.id, cur: cur?.route, list: tabs.filter(t => t.type !== 'n').map(t => t.route) }), 200);
+
+// ————— незаписанное: переживает обновление страницы, сбой браузера и новый вход —————
+export const drafts = () => tabs.filter(t => t.dirty && t.draft).map(t => ({ route: t.route, opts: { ...t.opts, draft: undefined }, draft: t.draft() }));
+export const keep = later(() => { if (!root) return; const list = drafts(); local.set('draft-' + S.user.id, list.length ? list : null); }, 700);
+/** Вернуть незаписанное на экран. Вкладки, которые человек уже правит, не трогаем. */
+export function restore(list, now) {
+  const back = (list || []).filter(x => pageInfo(x.route).ok && !tabs.some(t => t.dirty && t.route === x.route)); if (!root || !back.length) return;
+  for (const x of back) { const old = tabs.find(t => t.route === x.route), on = old && old === cur; if (old) { drop(old); if (on) cur = null; } const t = add(x.route, { ...x.opts, draft: x.draft }); t.dirty = true; t.draft = () => x.draft; if (on || x.route === now) show(t); }
+  toast(back.length > 1 ? `Вернули незаписанное: ${count(back.length, 'документ', 'документа', 'документов')}` : 'Вернули документ, который вы не успели записать', 'info'); paint();
+}
+/** Перед выходом: по каждому незаписанному документу спросить, что с ним делать. */
+export async function closeAll() { for (const t of tabs.filter(t => t.dirty)) { show(t); if (!(await close(t))) return false; } keep.now(); return true; }
+/** Данные начинаются заново: незаписанное от прежних не нужно. */
+export function forget() { for (const t of tabs) t.dirty = false; for (const k of ['tabs', ...local.keys('draft-')]) local.set(k, null); }
 
 function paint() {
   if (!bar) return;
@@ -124,7 +139,8 @@ export function mount(host, actions) {
   put(host, root); drawSide();
   const kept = local.get('tabs')?.user === S.user.id ? local.get('tabs') : null, want = location.hash.slice(1), may = r => r && !r.startsWith('n-') && pageInfo(r).ok;
   add('home', {}, true); for (const r of kept?.list || []) if (r !== 'home' && may(r)) add(r, {}, true);
-  go(may(want) ? want : may(kept?.cur) ? kept.cur : 'home');
+  restore(local.get('draft-' + S.user.id)); const has = r => r && tabs.some(t => t.route === r);
+  go(has(want) || may(want) ? want : has(kept?.cur) || may(kept?.cur) ? kept.cur : 'home');
 }
 const names = () => local.get('titles', {});
 export const keepTitle = (route, title) => { const n = names(); n[route] = title; const k = Object.keys(n); if (k.length > 60) delete n[k[0]]; local.set('titles', n); };
@@ -139,7 +155,8 @@ function userMenu(a) {
 // ————— клавиши и события —————
 addEventListener('popstate', () => { const r = location.hash.slice(1) || 'home'; if (cur && cur.route !== r && root) go(r); });
 addEventListener('hashchange', () => { const r = location.hash.slice(1) || 'home'; if (cur && cur.route !== r && root) go(r); });
-addEventListener('beforeunload', e => { if (tabs.some(t => t.dirty)) e.preventDefault(); });
+addEventListener('beforeunload', e => { if (S.mode !== 'demo' && tabs.some(t => t.dirty)) e.preventDefault(); });
+addEventListener('pagehide', () => keep.now());
 addEventListener('keydown', e => {
   if (!root || document.querySelector('dialog[open]')) return; const c = e.ctrlKey || e.metaKey, k = e.code;
   if (c && k === 'KeyK') { e.preventDefault(); palette(); }
@@ -150,4 +167,4 @@ addEventListener('keydown', e => {
 const fresh = later(() => { for (const t of tabs) if (t.refresh) { if (t === cur) t.refresh('live'); else t.stale = true; } }, 350);
 on('change', c => { for (const t of tabs) t.onchange?.(c); fresh(); }); on('look', () => { if (side) drawSide(); });
 on('online', ok => { if (bell) bell.hidden = ok; });
-export const unmount = () => { for (const t of tabs.splice(0)) { t.ondrop?.(); t.el.remove(); } cur = root = bar = null; };
+export const unmount = () => { keep.now(); for (const t of tabs.splice(0)) { t.ondrop?.(); t.el.remove(); } cur = root = bar = null; };
