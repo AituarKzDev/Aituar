@@ -5,7 +5,7 @@ import { editor, show, isNum, numText, find, setMaker } from './fields.js';
 import { go, create, open, close, current } from './shell.js';
 import { panelBlock, stateChip, val, pallets } from './blocks.js';
 import { mark } from './list.js';
-import { PRINTS, printForm } from './print.js';
+import { PRINTS, printForm, printsFor } from './print.js';
 import { KINDS, opt, titleOf, docTitle, LOST } from '../core/schema.js';
 import { calc, cellChange, isM3, palletsFor } from '../core/rules.js';
 import { can, sees } from '../core/rights.js';
@@ -131,7 +131,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
   // ————— кнопки —————
   const bar = h('div.cmd');
   function actions() {
-    if (mini) return; const w = P.can.w && !o._del, a = [], more = [], prints = (K.prints || []).filter(() => !isNew);
+    if (mini) return; const w = P.can.w && !o._del, a = [], more = [], prints = isNew ? [] : printsFor(kind, o);
     if (o._del) { if (P.can.d) a.push(btn('Снять пометку удаления', () => run('restore', 'Восстановлено'), { cls: 'main', ic: 'undo' })); }
     else if (K.posts) {
       if (!o.posted && w && P.can.p) a.push(btn('Провести', () => save(true), { cls: 'main', ic: 'posted', title: 'Ctrl + Enter' }));
@@ -177,7 +177,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     ctl = []; tbls = []; after = [];
     if (mini) { put(host, h('div.form.mini', K.form.map(group), extra().length ? h('section.grp', h('div.fields', extra().map(x => box(x.key, x)))) : null)); return; }
     const st = K.stateField && o[K.stateField] ? stateChip([kind, o[K.stateField]]) : null, subs = [['doc', K.type === 'doc' ? 'Документ' : 'Карточка']]; if (!isNew) { if (K.posts && sees(S.user, 'cost')) subs.push(['entries', 'Проводки']); if (K.type === 'doc') subs.push(['links', 'Цепочка']); subs.push(['history', 'История']); }
-    put(head, h('div.doc-title', K.type === 'doc' && !isNew ? mark(kind, o) : h('span.st', icon(K.icon)), h('h1', isNew ? K.one : full(o)), K.type === 'doc' && !isNew && !K.title && h('span.when', 'от ' + fdate(o.date)), isNew && chip('Новый', 'info'), st, K.posts && !isNew && !o._del && chip(o.posted ? 'Проведён' : 'Не проведён', o.posted ? 'ok' : 'warn'), o._del && chip('Удалён', 'bad')), subs.length > 1 && h('nav.subs', { 'aria-label': 'Части карточки' }, subs.map(([v, l]) => h('button', { type: 'button', class: v === sub ? 'on' : '', 'aria-pressed': v === sub ? 'true' : 'false', onclick: () => { sub = v; draw(); } }, l))));
+    put(head, h('div.doc-title', K.type === 'doc' && !isNew ? mark(kind, o) : h('span.st', icon(K.icon)), h('h1', isNew ? K.one : full(o)), K.type === 'doc' && !isNew && !K.title && h('span.when', 'от ' + fdate(o.date)), isNew ? chip('Новый', 'info') : st, K.posts && !isNew && !o._del && chip(o.posted ? 'Проведён' : 'Не проведён', o.posted ? 'ok' : 'warn'), o._del && chip('Удалён', 'bad')), subs.length > 1 && h('nav.subs', { 'aria-label': 'Части карточки' }, subs.map(([v, l]) => h('button', { type: 'button', class: v === sub ? 'on' : '', 'aria-pressed': v === sub ? 'true' : 'false', onclick: () => { sub = v; draw(); } }, l))));
     actions(); put(side); if (sub === 'doc') doc(); else part();
     put(host, h('div.page.form', head, bar, h('div.cols', body, side))); if (sub === 'doc') pan();
   }

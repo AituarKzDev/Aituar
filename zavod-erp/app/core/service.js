@@ -70,6 +70,7 @@ export class Service {
   // ————— новый документ и «создать на основании» —————
   make(kind, { base, copy, preset } = {}, user) {
     const eng = this.eng, o = defaults(kind, eng, user);
+    if (kind === 'load' && !copy) freeEq(o, eng);
     if (copy) {
       const src = eng.get(kind, copy); if (!src) fail('Запись не найдена');
       const d = defaults(kind, eng, user), K = KINDS[kind], c = clone(src);
@@ -77,9 +78,9 @@ export class Service {
       if (K.type === 'cat' && c.name) c.name += ' (копия)';
       if (kind === 'user') c.login = '';
       if (K.stateField) c[K.stateField] = d[K.stateField];
-      for (const [k, F] of Object.entries(K.fields)) if (F.t === 'd' && d[k]) c[k] = d[k];
+      for (const [k, F] of Object.entries(K.fields)) if (F.t === 'd' && d[k]) c[k] = d[k]; else if (F.t === 'dt') c[k] = null;
       for (const t of ['lines']) if (['batch', 'output'].includes(kind)) for (const x of c[t]) delete x.cost;
-      Object.assign(o, c);
+      Object.assign(o, c); if (kind === 'load') freeEq(o, eng);
     } else if (base) {
       need(user, base.kind); const b = eng.get(base.kind, base.id); if (!b) fail('Основание не найдено');
       const f = FROM[base.kind + '>' + kind]; if (f) f(o, b, eng, this); else if (KINDS[kind].fields[base.kind]) o[base.kind] = b.id;
@@ -221,6 +222,12 @@ const REFILL = {
 };
 
 // ————— кнопки «Заполнить» над таблицами —————
+/** Загрузка автоклава: тот, что освободится раньше, и ближайшее свободное время. */
+function freeEq(o, eng) {
+  const now = nowISO().slice(0, 15) + '0', next = q => eng.list('load', l => l.eq === q.id && l.id !== o.id && l.state !== 'done' && l.end > now).reduce((m, l) => l.end > m ? l.end : m, now);
+  const q = eng.list('equipment', x => x.type === 'autoclave' && x.state === 'ok').map(x => ({ id: x.id, name: x.name, at: next(x) })).sort((a, b) => cmp(a.at, b.at) || cmp(a.name, b.name))[0];
+  if (q) { o.eq = q.id; o.start = q.at; o.end = null; }
+}
 const FILL = {
   inventory: { stock(o, eng) { const at = eng.stockAt(o.date, o.wh, o.id ? { kind: 'inventory', id: o.id } : null), old = new Map(o.lines.map(x => [x.item, x.fact])); o.lines = [...at].filter(([, q]) => Math.abs(q) > 0.0005).map(([item, book]) => ({ item, book, fact: old.get(item) ?? null })).sort((a, b) => cmp(eng.name('item', a.item), eng.name('item', b.item))); } },
   salary: {

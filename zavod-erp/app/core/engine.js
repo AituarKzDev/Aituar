@@ -140,6 +140,21 @@ export class Engine {
    * Записать объект. opts: user, post (провести), rev (какую версию правили), force (да, я понимаю), trusted (служебная загрузка).
    */
   save(kind, raw, opts = {}) {
+    if (kind !== 'shipment' || opts.trusted || this.bulk) return this._save(kind, raw, opts);
+    return this.atomic(() => { const was = raw.id ? this.get(kind, raw.id) : null, o = this._save(kind, raw, opts); this._orderState(o, was, opts.user); return this.get(kind, o.id); });
+  }
+  /** Заказ отгружен целиком — закрывается сам. Отгрузку отменили или уменьшили — возвращается в работу. */
+  _orderState(o, was, user) {
+    const less = !!was?.posted && (!o.posted || o.vol < was.vol || o.order !== was.order);
+    for (const id of new Set([o.order, was?.order])) {
+      const z = this.get('order', id); if (!z || z._del || !z.lines.length) continue;
+      const got = this.shipped(id).qty, need = new Map(); for (const l of z.lines) need.set(l.item, (need.get(l.item) || 0) + l.qty);
+      const full = [...need].every(([k, q]) => (got.get(k) || 0) > q - 0.0005);
+      if (full && z.state === 'work' && o.posted) this.patch('order', id, { state: 'done' }, { user, action: 'state' });
+      else if (!full && z.state === 'done' && less) this.patch('order', id, { state: 'work' }, { user, action: 'state' });
+    }
+  }
+  _save(kind, raw, opts = {}) {
     const K = KINDS[kind]; if (!K) fail('Неизвестный вид данных');
     const { user, trusted } = opts;
     if (K.single) raw = { ...raw, id: K.single };
@@ -174,6 +189,10 @@ export class Engine {
     return this._commit(kind, o, prev, opts, opts.action || 'edit');
   }
   remove(kind, id, opts = {}) {
+    if (kind !== 'shipment') return this._remove(kind, id, opts);
+    return this.atomic(() => { const was = this._need(kind, id), o = this._remove(kind, id, opts); this._orderState(o, was, opts.user); return o; });
+  }
+  _remove(kind, id, opts = {}) {
     const prev = this._need(kind, id); if (prev._del) return prev;
     if (KINDS[kind].single) fail('Настройки удалить нельзя');
     const uses = this.usedIn(kind, id);
@@ -470,8 +489,6 @@ const CHECK = {
     if (o.type === 'move' && (o.partner2 || o.partner) === o.partner && o.contract === o.contract2 && o.order === o.order2) fail('Укажите, куда переносим: другого клиента, договор или заказ');
   },
   load(o, prev, eng) {
-    const h = eng.get('equipment', o.eq)?.hours || 12;
-    if (!o.end) { const d = new Date(o.start + ':00'); d.setMinutes(d.getMinutes() + h * 60); const p = n => String(n).padStart(2, '0'); o.end = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; }
     if (o.end <= o.start) fail('Конец запарки раньше начала');
     o.date = o.start.slice(0, 10);
     const hit = eng.list('load', x => x.id !== o.id && x.eq === o.eq && x.start < o.end && x.end > o.start)[0];

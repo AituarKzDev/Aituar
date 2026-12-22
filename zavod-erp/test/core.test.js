@@ -7,7 +7,7 @@ import { seedBase } from '../app/core/seed.js';
 import { REPORTS } from '../app/core/reports.js';
 import { ROLES } from '../app/core/rights.js';
 import { KINDS } from '../app/core/schema.js';
-import { setToday, addDays, r2, sum, binOk } from '../app/core/util.js';
+import { setToday, addDays, r2, sum, binOk, parseDate } from '../app/core/util.js';
 import { parseBank } from '../app/core/work.js';
 
 const T = '2026-09-15';
@@ -229,4 +229,30 @@ test('свои поля: добавляет только руководител�
   const c = p.add('partner', { name: 'С полем', role: 'client', [f[0].key]: 'Instagram' }); assert.equal(call('get', { kind: 'partner', id: c.id }).obj[f[0].key], 'Instagram');
   assert.throws(() => call('extra', { kind: 'partner', fields: [{ t: 's', label: 'А' }, { t: 's', label: 'а' }] }, 'director'));
   assert.throws(() => call('extra', { kind: 'partner', fields: [] }, 'sales'));
+});
+
+test('заказ закрывается сам, когда всё отгружено, и возвращается в работу при отмене отгрузки', () => {
+  const p = plant(), { call, add, eng } = p, { cl } = fill(p);
+  add('output', { date: '2026-09-04', lines: [{ item: 'it-b200', q1: 60 }] });
+  let o = add('order', { partner: cl.id, ship: '2026-09-15', withPal: false, lines: [{ item: 'it-b200', qty: 24 }] }, 'sales', { post: undefined }); call('act', { kind: 'order', id: o.id, act: 'start' }, 'sales');
+  const ship = qty => add('shipment', { date: '2026-09-15', partner: cl.id, order: o.id, car: '123 ABC 01', withPal: false, lines: [{ item: 'it-b200', qty, price: 43500 }] }), st = () => eng.get('order', o.id).state;
+  const a = ship(12); assert.equal(st(), 'work'); const b = ship(12); assert.equal(st(), 'done');
+  add('shipment', { ...eng.get('shipment', b.id), driver: 'Другой водитель' }); assert.equal(st(), 'done', 'правка водителя не должна открывать заказ');
+  call('unpost', { kind: 'shipment', id: b.id }); assert.equal(st(), 'work'); call('post', { kind: 'shipment', id: b.id }); assert.equal(st(), 'done');
+  call('remove', { kind: 'shipment', id: a.id }); assert.equal(st(), 'work'); balanced(eng);
+  // закрыли с остатком руками — правка старой отгрузки его не открывает
+  call('act', { kind: 'order', id: o.id, act: 'close' }); add('shipment', { ...eng.get('shipment', b.id), note: 'уточнили' }); assert.equal(st(), 'done');
+});
+
+test('даты из Excel и банка читаются в любом привычном виде', () => {
+  for (const [a, b] of [['22.12.2026', '2026-12-22'], ['22.12.26', '2026-12-22'], ['1.2.2026', '2026-02-01'], ['22/12/2026 10:15', '2026-12-22'], ['2026-12-22T10:00', '2026-12-22'], [46378, '2026-12-22'], ['31.02.2026', null], ['завтра', null]]) assert.equal(parseDate(a), b, String(a));
+  const p = plant(), text = ['1CClientBankExchange', 'ДатаНачала=14.09.2026', 'ДатаКонца=15.09.2026', 'СекцияДокумент=ПлатежноеПоручение', 'Номер=15', 'Дата=14.09.2026', 'Сумма=1000.50', 'ПлательщикНаименование=Клиент', 'НазначениеПлатежа=Оплата', 'КонецДокумента', 'КонецФайла'].join('\r\n');
+  const r = p.call('work', { name: 'bankparse', text }); assert.equal(r.from, '2026-09-14'); assert.equal(r.to, '2026-09-15'); assert.equal(r.rows[0].date, '2026-09-14'); assert.equal(r.rows[0].sum, 1000.5);
+});
+
+test('новая загрузка сама находит свободный автоклав и время', () => {
+  const p = plant(), a = p.call('make', { kind: 'load' }).obj; assert.ok(a.eq && a.start && a.end > a.start);
+  const L = [{ item: 'it-b200', mas: 6 }]; p.add('load', { ...a, lines: L });
+  const b = p.call('make', { kind: 'load' }).obj; assert.notEqual(b.eq, a.eq); p.add('load', { ...b, lines: L });
+  const c = p.call('make', { kind: 'load' }).obj; assert.equal(c.eq, a.eq); assert.equal(c.start, a.end);
 });

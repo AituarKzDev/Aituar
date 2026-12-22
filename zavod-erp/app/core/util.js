@@ -67,6 +67,8 @@ export const nowISO = () => { const d = new Date(); return iso(d) + 'T' + pad(d.
 export const toDate = s => { const [y, m, d] = String(s).slice(0, 10).split('-').map(Number); return new Date(y, m - 1, d, 12); };
 export const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && iso(toDate(s)) === s;
 export const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
+/** «2026-12-22T10:00» + часы. */
+export const addHours = (t, h) => { const d = new Date(t.slice(0, 16) + ':00'); d.setMinutes(d.getMinutes() + Math.round(h * 60)); return iso(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
 export const diffDays = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
 export const monthOf = s => String(s).slice(0, 7);
 export const monthStart = s => monthOf(s) + '-01';
@@ -92,7 +94,7 @@ export function parseDate(s) {
   const t = String(s).trim();
   let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
   if (m) { const r = m[1] + '-' + pad(m[2]) + '-' + pad(m[3]); return isDate(r) ? r : null; }
-  m = t.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})/);
+  m = t.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)/);
   if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; const r = y + '-' + pad(m[2]) + '-' + pad(m[1]); return isDate(r) ? r : null; }
   if (/^\d{5}(\.\d+)?$/.test(t)) return parseDate(Number(t));
   return null;
@@ -170,7 +172,11 @@ export function moneyWords(x) {
   const v = r2(Math.abs(x)), a = Math.floor(v + 1e-9), t = Math.round((v - a) * 100);
   return cap(words(a)) + ' тенге ' + pad(t) + ' тиын';
 }
-export const qtyWords = (x, unit) => { const a = Math.trunc(x), f = Math.round((x - a) * 1000); return cap(words(a)) + (f ? ' целых ' + String(f).padStart(3, '0') + '/1000' : '') + ' ' + unit; };
+/** Количество прописью: «Тридцать три целых шесть десятых». */
+export const qtyWords = x => {
+  const v = r3(Math.abs(x)), a = Math.floor(v + 1e-9); let f = Math.round((v - a) * 1000), k = 3; if (!f) return cap(words(a)); while (f % 10 === 0) { f /= 10; k--; }
+  return `${cap(words(a, true))} ${plural(a, 'целая', 'целых', 'целых')} ${words(f, true)} ${plural(f, ...[['десятая', 'десятых', 'десятых'], ['сотая', 'сотых', 'сотых'], ['тысячная', 'тысячных', 'тысячных']][k - 1])}`;
+};
 export { cap };
 
 /** Ошибка, текст которой можно показать человеку. */

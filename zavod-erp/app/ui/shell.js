@@ -90,11 +90,13 @@ function paint() {
 }
 
 // ————— боковое меню —————
+const KEEP = ['l-user', 'l-article', 'l-account', 'l-warehouse', 'l-employee', 'l-recipe', 'l-equipment'];
+const inMenu = r => pageInfo(r).ok && pageInfo(r).label && (!KEEP.includes(r) || can(S.user, r.slice(2), 'w'));
 function drawSide() {
   const openSec = local.get('sec', 'Главное');
   put(side, h('div.brand', h('span.mark', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'), h('i')), h('div', h('b', 'ЗаводПульт'), h('small', S.org?.short || S.org?.name || 'ERP'))),
     h('nav', { 'aria-label': 'Разделы' }, MENU.map(([name, ic, list]) => {
-      const ok = list.map(r => [r, pageInfo(r)]).filter(x => x[1].ok && x[1].label); if (!ok.length) return null;
+      const ok = list.filter(inMenu).map(r => [r, pageInfo(r)]); if (!ok.length) return null;
       const d = h('details.sec', { open: name === openSec }, h('summary', icon(ic), h('span', name), icon('down', 'chev')), h('div', ok.map(([r, x]) => h('a', { href: '#' + r, data: { r }, onclick: e => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); go(r); } }, h('span', x.label)))));
       d.addEventListener('toggle', () => { if (d.open) { local.set('sec', name); for (const x of $$('details.sec', side)) if (x !== d) x.open = false; } }); return d;
     })));

@@ -437,7 +437,7 @@ details.grp>.fields{padding-top:9px}
 .truck-card .load{display:flex;flex-wrap:wrap;gap:3px 10px;align-items:center}
 .truck-card .to{color:var(--ink2)}
 .truck-card .chip{align-self:flex-start}
-.links .chip{white-space:nowrap}
+.pan .chip{white-space:nowrap}
 .truck-card footer{display:flex;flex-wrap:wrap;gap:6px;padding-top:4px}
 .truck-card footer .icon{width:28px;height:28px}
 .days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
@@ -565,7 +565,7 @@ details.grp>.fields{padding-top:9px}
 .p-small{font-size:11px;color:#333}
 .p-small.r{text-align:right}
 .p-two{display:flex;justify-content:space-between;gap:28px}
-.p-two.top>div{flex:1}.p-two.top>div>*+*{margin-top:7px}
+.p-two.sides>div{flex:1}.p-two.sides>div>*+*{margin-top:7px}
 table.p{width:100%;border-collapse:collapse;font-size:12px}
 table.p.narrow{width:auto;margin-left:auto}
 table.p th,table.p td{border:1px solid #000;padding:4px 6px;vertical-align:top;text-align:left}
@@ -578,6 +578,7 @@ table.p tfoot tr:first-child td{padding-top:6px}
 .sheet ul{list-style:disc;padding-left:18px}
 .p-cut{border-bottom:1px dashed #000;padding-bottom:26px}.p-cut+.p-cut{padding-top:18px;border:0}
 .p-block{margin-top:14px}
+.sheet .gap{margin-left:18px}
 .p-kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 14px}
 .p-kpi div{display:flex;flex-direction:column;border-top:1px solid #000;padding-top:4px}
 .p-kpi span,.p-kpi small{font-size:11px}
@@ -661,7 +662,7 @@ table.p tfoot tr:first-child td{padding-top:6px}
   .dlg.paper .dlg-body{padding:8px;align-items:flex-start}
   .sheet{padding:18px 14px;min-width:0}
   .sheet table.p{font-size:11px}
-  .p-two.top,.p-head{flex-direction:column;gap:10px}
+  .p-two.sides,.p-head{flex-direction:column;gap:10px}
   .tray{bottom:10px}
   .menu button{min-height:42px}
   .auth-box{border-radius:0;min-height:100%;margin:0;width:100%;padding:18px 18px 30px}
@@ -670,15 +671,15 @@ table.p tfoot tr:first-child td{padding-top:6px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 @page{size:A4;margin:12mm}
-@page land{size:A4 landscape;margin:10mm}
 @media print{
   html,body,#app{height:auto;overflow:visible;background:#fff}
   body>*:not(dialog.paper){display:none!important}
   dialog.paper[open]{position:static;display:block;width:auto;height:auto;max-height:none;overflow:visible;box-shadow:none;border-radius:0;background:#fff}
   dialog.paper>header,dialog.paper>footer,.no-print,.tray{display:none!important}
-  dialog.paper .dlg-body{display:block;padding:0;overflow:visible;background:#fff}
-  .sheet{max-width:none;padding:0;box-shadow:none;overflow:visible}
-  .sheet.land{page:land;padding:0}
-  table.p tr,.sg,.p-block{break-inside:avoid}
+  .dlg.paper .dlg-body{display:block;padding:0;overflow:visible;background:#fff}
+  .sheet,.sheet.land{max-width:none;padding:0;box-shadow:none;overflow:visible}
+  .stamp-demo{top:auto;bottom:-30px;right:0;transform:none}
+  table.p tr,.sg,.p-block,.p-two.sides{break-inside:avoid}
+  .sheet h3{break-after:avoid}
   table.p thead{display:table-header-group}
 }

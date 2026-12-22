@@ -1,6 +1,6 @@
 // Пересчёт документов: суммы, поддоны, НДС, нормы сырья. Одни и те же правила
 // работают в форме (сразу при вводе) и на сервере (окончательно при записи).
-import { r2, r3, rnd, sum, today } from './util.js';
+import { r2, r3, rnd, sum, today, addHours } from './util.js';
 import { KINDS } from './schema.js';
 
 /** Ставка НДС на дату: 16 % с 1 января 2026 года, до этого 12 %. */
@@ -114,7 +114,7 @@ const CALC = {
   inventory(o, ctx) { for (const x of o.lines || []) { x.unit = ctx.get('item', x.item)?.unit || ''; x.diff = x.fact == null ? null : r3(x.fact - (x.book || 0)); } },
   opening(o, ctx) { for (const x of o.stock || []) { x.unit = ctx.get('item', x.item)?.unit || ''; x.qty = r3(x.qty); x.sum = r2(x.qty * (x.cost || 0)); } },
   plan: massifs,
-  load: massifs,
+  load(o, ctx) { massifs(o, ctx); if (o.start && o.eq && !o.end) o.end = addHours(o.start, ctx.get('equipment', o.eq)?.hours || 12); },
   batch(o, ctx) { massifs(o, ctx); o.mats = syncMats(o.mats, needFor(ctx, o.lines, 'material'), ctx); },
   output(o, ctx) {
     let pal = 0;

@@ -272,7 +272,7 @@ export class Work {
       const other = dir === 'out' ? rec : pay, date = parseDate(pick(d, dir === 'out' ? 'ДатаСписано' : 'ДатаПоступило', 'ДатаОперации', 'Дата')), amount = parseNum(d['Сумма']);
       const purpose = [pick(d, 'НазначениеПлатежа'), d['НазначениеПлатежа1'], d['НазначениеПлатежа2']].filter(Boolean).join(' ').slice(0, 1000), no = pick(d, 'Номер', 'НомерДокумента');
       const p = (other.bin && byBin.get(other.bin)) || byName.get(orgKey(other.name)) || null;
-      let order = null; const m = purpose.match(/ЗК[-\s№]*0*(\d{1,6})/i);
+      let order = null; const m = purpose.match(/ЗК[-\s№]*0*(\d{1,6})/i) || purpose.match(/(?:сч[её]т|заказ)[а-яё]*\.?\s*(?:на оплату\s*)?(?:№|N|No)?\s*0*(\d{1,6})(?![\d.])/i);
       if (m && p && dir === 'in') order = e.linked('partner', p.id, 'order').find(o => Number(String(o.no).split('-').pop()) === Number(m[1])) || null;
       const dup = !!date && seen.has([dir === 'out' ? 'payout' : 'payin', date, r2(amount || 0), no].join('|'));
       const bad = !dir ? 'не понял, приход это или расход' : !date ? 'нет даты' : !(amount > 0) ? 'нет суммы' : null;

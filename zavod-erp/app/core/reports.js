@@ -107,7 +107,7 @@ export const REPORTS = {
       lots.sort((a, b) => b.days - a.days || b.left - a.left);
       return { params: this.params, blocks: [
         { type: 'kpi', items: [kpi('Должны нам', debt), kpi('Из них просрочено', over, 'm', { tone: over ? 'bad' : 'ok' }), kpi('Авансы: мы должны товар', adv, 'm', { tone: 'info' }), kpi('Должников', rows.filter(x => x.debt).length, 'i')] },
-        chart('Долг по срокам', ['В срок', '1–7 дней', '8–30', '31–60', 'Больше 60'], [{ name: 'Долг', data: bucket.map(r2) }], { fmt: 'm', kind: 'bars', tone: ['ok', 'warn', 'warn', 'bad', 'bad'] }),
+        chart('Долг по срокам, дней просрочки', ['В срок', '1–7', '8–30', '31–60', '60+'], [{ name: 'Долг', data: bucket.map(r2) }], { fmt: 'm', kind: 'bars', tone: ['ok', 'warn', 'warn', 'bad', 'bad'] }),
         table('По клиентам', [C.s('name', 'Клиент'), C.s('manager', 'Менеджер'), C.s('terms', 'Условия'), C.m('debt', 'Долг'), C.m('b0', 'В срок'), C.m('b1', '1–7'), C.m('b2', '8–30'), C.m('b3', '31–60'), C.m('b4', '>60'), C.d('oldest', 'Просрочен с'), C.m('adv', 'Аванс')], rows, { sums: sumRow(rows, ['debt', 'b0', 'b1', 'b2', 'b3', 'b4', 'adv']) }),
         table('Неоплаченные отгрузки', [C.s('partner', 'Клиент'), C.s('doc', 'Документ'), C.d('date', 'Дата'), C.d('due', 'Срок оплаты'), C.i('days', 'Просрочка, дней'), C.m('v', 'Сумма'), C.m('left', 'Не оплачено')], lots.slice(0, 300).map(l => ({ ...l, doc: docTitle(l.kind, e.get(l.kind, l.id)), _open: openLink(l.kind, l.id), _tone: l.days > 0 ? 'bad' : null })), { sums: sumRow(lots, ['left']) }),
       ] };

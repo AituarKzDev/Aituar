@@ -66,11 +66,17 @@ export class Store {
     const d = join(this.dir, 'backups');
     return readdirSync(d).filter(f => /^zavod-.*\.db$/.test(f)).map(name => { const s = statSync(join(d, name)); return { name, size: s.size, at: s.mtimeMs }; }).sort((a, b) => b.at - a.at);
   }
+  /** Вторая копия — на флешку или другой диск. Не вышло (флешку вынули) — запоминаем, чтобы предупредить. */
+  second(b, dir) {
+    try { mkdirSync(dir, { recursive: true }); copyFileSync(b.file, join(dir, b.name)); this.meta('copyAt', nowISO()); this.meta('copyErr', ''); return null; }
+    catch (e) { const why = { ENOENT: 'папка не найдена', EACCES: 'нет прав на запись', EPERM: 'нет прав на запись', EROFS: 'диск только для чтения', ENOSPC: 'на диске нет места' }[e.code] || e.message; this.meta('copyErr', why); return why; }
+  }
   /** Ежедневная копия: храним 30 последних дней и по одной за каждый месяц. */
   daily(copyTo) {
-    const last = this.meta('backupDay'); if (last === today()) return null;
+    const name = `zavod-${today()}.db`;
+    if (this.meta('backupDay') === today()) { if (copyTo && this.meta('copyErr') && this.path(name)) this.second({ file: this.path(name), name }, copyTo); return null; }
     const b = this.backup(); this.meta('backupDay', today());
-    if (copyTo) { mkdirSync(copyTo, { recursive: true }); copyFileSync(b.file, join(copyTo, b.name)); }
+    if (copyTo) b.warn = this.second(b, copyTo);
     const auto = this.backups().filter(x => /^zavod-\d{4}-\d{2}-\d{2}\.db$/.test(x.name)).sort((a, b) => a.name < b.name ? 1 : -1), months = new Set();
     auto.forEach((x, i) => { const m = x.name.slice(6, 13), first = !months.has(m); months.add(m); if (i >= 30 && !first) unlinkSync(join(this.dir, 'backups', x.name)); });
     return b;

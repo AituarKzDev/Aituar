@@ -115,16 +115,16 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
 
     const newOrder = d => {
       const pool = C.filter(c => !dueBy(c, d, 6).length && !(c.days && sum(c.debt, x => x.sum) > c.limit * .75)); let k = R() * sum(pool, c => c.w), c = pool[0]; for (const x of pool) { k -= x.w; if (k <= 0) { c = x; break; } }
-      const main = pick(['it-b200', 'it-b200', 'it-b200', 'it-b250', 'it-b250', 'it-b100']), pal = ri(...c.size), lines = [];
+      const main = pick(['it-b200', 'it-b200', 'it-b200', 'it-b250', 'it-b250', 'it-b100']), ask = ri(...c.size), how = chance(c.form === 'fl' ? .6 : .5) ? 'deliv' : 'self', cap = c.form === 'fl' ? 12 : 28, pal = how === 'deliv' && ask > cap && ask % cap < cap / 3 ? ask - ask % cap : ask, lines = [];
       const p1 = chance(.5) ? pal : Math.max(1, Math.round(pal * rf(.6, .85)));
       lines.push({ item: main, qty: r3(p1 * N[main]) }); if (pal > p1) { const o = pick(BL.filter(x => x !== main)); lines.push({ item: o, qty: r3((pal - p1) * N[o]) }); }
-      const how = chance(c.form === 'fl' ? .6 : .5) ? 'deliv' : 'self', vol = sum(lines, x => x.qty);
+      const vol = sum(lines, x => x.qty);
       if (chance(.3)) lines.push({ item: 'it-glue', qty: Math.min(90, Math.max(3, Math.round(vol * rf(.7, 1)))) });
       if (how === 'deliv' && c.form === 'fl') lines.push({ item: 'it-unload', qty: 1 });
       const lead = pal > 60 ? ri(6, 14) : ri(2, 6);
       const o = { id: 'order-' + (++n), date: d, partner: c.id, contract: c.contract, manager: c.man, state: 'work', ship: addDays(d, lead), how, object: how === 'deliv' ? c.obj : null, deliv: how === 'deliv' ? Math.round(vol * 1800 / 1000) * 1000 : 0, byList: true, withPal: true, palPrice: 2600, vat: vatOn(eng.org, d), lines };
       calc('order', o, eng);
-      const x = { o, c, left: lines.map(l => l.qty), paid: 0, went: 0, dsum: 0, cap: how === 'deliv' ? (c.form === 'fl' ? 12 : 28) : Math.min(28, Math.max(7, ri(10, 26))) };
+      const x = { o, c, left: lines.map(l => l.qty), paid: 0, went: 0, dsum: 0, cap: how === 'deliv' ? cap : Math.min(28, Math.max(7, ri(10, 26))) };
       if (chance(.35)) { const dd = addDays(d, -ri(1, 5)); if (dd >= S0) { const deal = put('deal', dd, `1${ri(0, 6)}:${ri(10, 59)}`, { date: dd, stage: 'won', partner: c.id, phone: `+7 700 000 03 ${C.indexOf(c) + 10}`, source: pick(['call', 'wa', 'insta', 'site', 'gis', 'ref']), manager: c.man, object: c.obj, byList: true, deliv: o.deliv, lines: lines.map(({ item, qty }) => ({ item, qty })), log: [{ at: d + 'T11:20', by: c.man, type: 'stage', text: 'Стала заказом' }, { at: dd + 'T15:05', by: c.man, type: 'call', text: 'Обсудили объём и срок, отправила расчёт' }] }, c.man); o.deal = deal.id; } }
       x.at = `${pick(['08', '09', '10', '11', '14'])}:${ri(10, 59)}`; put('order', d, x.at, o, c.man); orders.push(x);
       if (!c.days) {

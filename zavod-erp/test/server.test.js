@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { Store } from '../server/store.js';
+
 const main = join(dirname(fileURLToPath(import.meta.url)), '..', 'server.js');
 async function start(dir) {
   const p = spawn(process.execPath, [main, '--port', '0', '--host', '127.0.0.1', '--data', dir], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -79,4 +81,13 @@ test('сервер: демо-завод, живые обновления и пе
     const boot = await a.call('boot'); assert.equal(boot.org.name, 'Настоящий завод'); assert.equal((await a.call('list', { kind: 'order' })).total, 0); assert.equal((await b.api('call', { m: 'boot' })).status, 401);
     assert.ok(readdirSync(join(dir, 'backups')).some(f => f.includes('pered-ochistkoj')));
   } finally { await s.stop(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('вторая копия: пишется на другой диск, а если его нет — программа предупреждает и пробует снова', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zavod-')), usb = join(dir, 'usb'), blocked = join(dir, 'file'); writeFileSync(blocked, 'не папка');
+  const s = new Store(join(dir, 'data'));
+  try {
+    const b = s.daily(join(blocked, 'copy')); assert.ok(b.name && b.warn, 'о неудаче нужно сказать'); assert.ok(s.meta('copyErr')); assert.equal(s.backups().length, 1, 'основная копия всё равно есть');
+    assert.equal(s.daily(usb), null, 'вторая за день не делается'); assert.ok(readdirSync(usb).includes(b.name), 'но на флешку копия дописалась'); assert.equal(s.meta('copyErr'), ''); assert.ok(s.meta('copyAt'));
+  } finally { s.close(); rmSync(dir, { recursive: true, force: true }); }
 });

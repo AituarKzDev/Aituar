@@ -90,7 +90,7 @@ export const KINDS = {
     base: ['deal', 'order', 'payin', 'receipt', 'contract', 'purchase', 'payout'],
   },
   contract: {
-    type: 'cat', one: 'Договор', many: 'Договоры', icon: 'contract', title: o => `№ ${o.no || 'б/н'}${o.date ? ' от ' + o.date.slice(8, 10) + '.' + o.date.slice(5, 7) + '.' + o.date.slice(0, 4) : ''}`,
+    type: 'cat', prints: ['contractdoc'], one: 'Договор', many: 'Договоры', icon: 'contract', title: o => `№ ${o.no || 'б/н'}${o.date ? ' от ' + o.date.slice(8, 10) + '.' + o.date.slice(5, 7) + '.' + o.date.slice(0, 4) : ''}`,
     about: 'Условия оплаты из договора важнее условий из карточки клиента.',
     fields: {
       partner: r('Контрагент', 'partner', { req: 1, span: 2 }), no: s('Номер', { req: 1 }), date: d('Дата', { def: 'today' }),
@@ -259,7 +259,7 @@ export const KINDS = {
     tables: { lines: { label: 'Что грузим', req: 1, cols: sellLines } },
     form: [['order', 'partner', 'contract', 'date', 'time', 'wh'], { t: 'Машина', f: ['how', 'vehicle', 'car', 'driver', 'dphone', 'object', 'deliv'] }, { after: 'lines', f: ['withPal', 'palPrice', 'vat', 'proxy', 'taker', 'note'] }],
     totals: ['vol', 'pal', 'weight', 'goods', 'deliv', 'vatSum', 'total', 'palSum', 'pay'],
-    list: ['no', 'date', 'time', 'partner', 'order', 'car', 'vol', 'pal', 'total', 'state'], filters: ['state', 'partner', 'how'], sums: ['vol', 'pal', 'total'], base: ['return', 'palret', 'payin'], prints: ['waybill', 'ttn', 'passport', 'pass'],
+    list: ['no', 'date', 'time', 'partner', 'order', 'car', 'vol', 'pal', 'total', 'state'], filters: ['state', 'partner', 'how'], sums: ['vol', 'pal', 'total'], base: ['return', 'palret', 'payin'], prints: ['waybill', 'act', 'ttn', 'passport', 'pass'],
   },
   return: {
     type: 'doc', posts: 1, one: 'Возврат от клиента', many: 'Возвраты от клиентов', prefix: 'ВК', icon: 'undo',

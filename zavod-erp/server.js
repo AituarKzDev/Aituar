@@ -45,7 +45,7 @@ if (opt('reset-password')) {
 }
 
 const app = createApp({ store, root: join(here, 'app'), dataDir, backupDir, tls: cert && key ? { cert: readFileSync(cert), key: readFileSync(key) } : null });
-const daily = () => { try { const b = store.daily(backupDir); if (b) console.log('Резервная копия: ' + b.name); } catch (e) { console.error('Резервная копия не получилась: ' + e.message); } };
+const daily = () => { try { const b = store.daily(backupDir); if (b) console.log('Резервная копия: ' + b.name + (b.warn ? `. ВНИМАНИЕ: вторая копия в ${backupDir} не записана — ${b.warn}` : '')); } catch (e) { console.error('Резервная копия не получилась: ' + e.message); } };
 app.server.on('error', e => { console.error(e.code === 'EADDRINUSE' ? `\nПорт ${port} занят. Возможно, программа уже запущена. Или укажите другой порт: node server.js --port 8081\n` : e); store.close(); process.exit(1); });
 app.server.listen(port, host, () => {
   const p = app.server.address().port, s = cert && key ? 'https' : 'http', ips = Object.values(networkInterfaces()).flat().filter(x => x.family === 'IPv4' && !x.internal).map(x => x.address);

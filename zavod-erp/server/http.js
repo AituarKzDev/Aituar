@@ -84,8 +84,8 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
     },
     async password(p, u, req) { await auth.change(u, String(p.old ?? ''), p.password, cookie(req)); return { ok: true }; },
     async setpass(p, u) { admin(u); await auth.set(p.id, p.password, p.id !== u.id); store.log(u.id, 'password', 'Задан пароль: ' + eng.name('user', p.id)); return { ok: true }; },
-    async backups(p, u) { admin(u); return { rows: store.backups(), dir: join(dataDir, 'backups'), copyTo: backupDir || null }; },
-    async backup(p, u) { admin(u); const b = store.backup(nowISO().slice(11, 19).replace(/:/g, '')); store.log(u.id, 'backup', 'Резервная копия ' + b.name); return { name: b.name, size: b.size }; },
+    async backups(p, u) { admin(u); return { rows: store.backups(), dir: join(dataDir, 'backups'), copyTo: backupDir || null, copyAt: store.meta('copyAt') || null, copyErr: store.meta('copyErr') || null }; },
+    async backup(p, u) { admin(u); const b = store.backup(nowISO().slice(11, 19).replace(/:/g, '')), warn = backupDir ? store.second(b, backupDir) : null; store.log(u.id, 'backup', 'Резервная копия ' + b.name); return { name: b.name, size: b.size, warn }; },
     /** Закончили знакомство: демо-данные убрать, начать с чистого завода. Перед этим делается копия. */
     async reset(p, u, req, res) {
       admin(u); if (norm(p.confirm) !== 'начать чисто') fail('Напишите слова «начать чисто»', { code: 'fields', fields: { confirm: 'начать чисто' } });
