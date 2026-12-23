@@ -4,6 +4,8 @@ import { KINDS, docTitle } from './schema.js';
 import { isBoss, canReport } from './rights.js';
 import { runChecks } from './check.js';
 import { vatDue } from './reports-tax.js';
+import { payDue } from './reports-pay.js';
+import { tabelOf, taxName } from './pay.js';
 
 const COST = new Set(['8110', '7110', '7210', '7310', '7470']);
 const okMonth = m => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
@@ -26,9 +28,13 @@ export function closeSteps(e, { month } = {}, user) {
   // 2. регулярные расходы
   const miss = costArticles(e, m);
   add('costs', 'Внести расходы месяца: газ, электричество, аренду, услуги', miss.length ? 'todo' : 'ok', miss.length ? 'Были в двух прошлых месяцах, а в этом их нет:' : 'Все расходы, которые бывают каждый месяц, внесены', { rows: miss.map(x => ({ label: x.name, v: x.was, t: 'm', sub: 'было в прошлом месяце' })), open: { kind: 'receipt', make: 1 }, openLabel: 'Внести поступление' });
-  // 3. зарплата
+  // 3. табель, зарплата и налоги с неё
   const staff = e.list('employee', x => x.rate && !(x.fired && x.fired < from) && !(x.hired && x.hired > to)), sal = e.list('salary', o => o.posted && inM(o));
+  const tabs = tabelOf(e, m), noTab = staff.filter(x => !tabs.has(x.id));
+  if (staff.length) add('tabel', 'Заполнить табели', !noTab.length ? 'ok' : sal.length ? 'tip' : 'todo', !noTab.length ? `Отмечены все: ${count(staff.length, 'сотрудник', 'сотрудника', 'сотрудников')}` : `Без табеля: ${noTab.slice(0, 4).map(x => x.name).join(', ')}${noTab.length > 4 ? ` и ещё ${noTab.length - 4}` : ''}. Им начислится полная норма дней.`, { links: e.list('tabel', inM).map(o => ({ kind: 'tabel', id: o.id, text: docTitle('tabel', o) })), ...(noTab.length ? { open: { kind: 'tabel', make: 1, preset: { date: to } }, openLabel: 'Новый табель' } : {}) });
   if (staff.length || sal.length) add('salary', 'Начислить зарплату', sal.length ? 'ok' : 'todo', sal.length ? `Начислена, документов: ${sal.length}` : `Сотрудников со ставкой: ${staff.length}, начисления за месяц нет`, sal.length ? { links: sal.map(o => ({ kind: 'salary', id: o.id, text: docTitle('salary', o) })) } : { open: { kind: 'salary', make: 1, preset: { date: full ? to : t } }, openLabel: 'Начислить' });
+  const late = payDue(e).filter(x => x.till <= to && x.till < t);
+  if (staff.length || sal.length) add('paytax', 'Заплатить налоги с прошлой зарплаты', late.length ? 'warn' : 'ok', late.length ? `Просрочено: ${[...new Set(late.map(x => taxName(x.tax)))].join(', ')} — всего ${money(Math.round(sum(late, x => x.left)))}` : 'Просроченных налогов с зарплаты нет', { open: { report: 'payroll' }, openLabel: 'Зарплата и налоги' });
   // 4. пересчёт склада и счётчики
   const inv = e.list('inventory', o => o.posted && o.date >= addDays(to, -5) && o.date <= addDays(to, 5));
   add('stock', 'Пересчитать склад', inv.length ? 'ok' : 'tip', inv.length ? 'Инвентаризация в конце месяца проведена' : 'Инвентаризации в конце месяца не было. Не обязательно, но так находят пересорт и потери.', inv.length ? { links: inv.map(o => ({ kind: 'inventory', id: o.id, text: docTitle('inventory', o) })) } : { open: { kind: 'inventory', make: 1 }, openLabel: 'Начать пересчёт' });

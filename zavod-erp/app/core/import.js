@@ -1,12 +1,13 @@
 // Загрузка из Excel: справочники и начальные остатки. Экран сам сопоставляет колонки файла с полями.
 import { r3, parseNum, parseDate, norm, orgKey, digits, binOk, today, fail, clone } from './util.js';
 import { KINDS, UNITS } from './schema.js';
+import { bornOf } from './pay.js';
 
 const c = (key, label, req) => ({ key, label, req: !!req });
 export const IMPORTS = [
   { id: 'partners', kind: 'partner', title: 'Клиенты и поставщики', about: 'Одна строка — один контрагент. Кто уже есть в программе (совпал БИН или название), тот обновится, а не задвоится.', cols: [c('name', 'Название', 1), c('bin', 'БИН / ИИН'), c('role', 'Кто: клиент или поставщик'), c('phone', 'Телефон'), c('email', 'E-mail'), c('address', 'Адрес'), c('terms', 'Условия: предоплата или отсрочка'), c('days', 'Отсрочка, дней'), c('limit', 'Лимит долга'), c('full', 'Полное название'), c('boss', 'Руководитель'), c('iik', 'ИИК (счёт)'), c('bank', 'Банк'), c('bik', 'БИК'), c('note', 'Заметки')] },
   { id: 'items', kind: 'item', title: 'Номенклатура', about: 'Блоки, сырьё, товары, услуги. Совпавшие по названию позиции обновятся.', cols: [c('name', 'Название', 1), c('type', 'Вид: продукция, сырьё, упаковка, товар, услуга, запчасти'), c('unit', 'Единица'), c('price', 'Цена с НДС'), c('sku', 'Артикул'), c('min', 'Минимальный остаток')] },
-  { id: 'employees', kind: 'employee', title: 'Сотрудники', about: 'Совпавшие по ФИО сотрудники обновятся.', cols: [c('name', 'ФИО', 1), c('post', 'Должность'), c('dept', 'Подразделение: производство, продажи, управление'), c('phone', 'Телефон'), c('rate', 'Ставка')] },
+  { id: 'employees', kind: 'employee', title: 'Сотрудники', about: 'Совпавшие по ФИО сотрудники обновятся.', cols: [c('name', 'ФИО', 1), c('post', 'Должность'), c('dept', 'Подразделение: производство, продажи, управление'), c('phone', 'Телефон'), c('pay', 'Оплата: оклад, за смену, за час, сдельно'), c('rate', 'Ставка'), c('sched', 'График: пятидневка, шестидневка, 2 через 2, сутки'), c('hired', 'Дата приёма'), c('iin', 'ИИН'), c('iik', 'Счёт для зарплаты (IBAN)')] },
   { id: 'stock', kind: 'opening', title: 'Остатки склада на начало', about: 'Получится документ «Ввод остатков». Он не проведён: откройте, проверьте и проведите.', cols: [c('item', 'Номенклатура', 1), c('wh', 'Склад'), c('qty', 'Количество', 1), c('cost', 'Себестоимость единицы')] },
   { id: 'debts', kind: 'opening', title: 'Долги и авансы клиентов на начало', about: 'Получится документ «Ввод остатков». Новые клиенты и договоры заведутся сами. Один клиент может стоять в нескольких строках — по договорам и срокам.', cols: [c('partner', 'Клиент', 1), c('bin', 'БИН / ИИН'), c('contract', 'Договор'), c('debt', 'Он должен нам'), c('due', 'Оплатить до (или дата долга)'), c('adv', 'Мы должны ему (аванс)')] },
   { id: 'supdebts', kind: 'opening', title: 'Долги поставщикам на начало', about: 'Получится документ «Ввод остатков». Новые поставщики и договоры заведутся сами.', cols: [c('partner', 'Поставщик', 1), c('bin', 'БИН / ИИН'), c('contract', 'Договор'), c('debt', 'Мы должны ему'), c('due', 'Оплатить до (или дата долга)'), c('adv', 'Он должен нам (аванс)')] },
@@ -75,8 +76,12 @@ export function importRows(eng, target, rows, { user, dry } = {}) {
     rows.forEach((r, i) => {
       const name = str(r.name), e = []; if (!name) return void res.skipped++;
       if (seen.has(norm(name))) return bad(i, `${name}: повтор в файле`); seen.add(norm(name));
-      const rate = num(r.rate, i, 'Ставка', e), d = norm(r.dept); if (e.length) return bad(i, `${name}: ${e.join('; ')}`);
+      const rate = num(r.rate, i, 'Ставка', e), d = norm(r.dept), pay = norm(r.pay), sched = norm(r.sched), iin = str(r.iin) ? digits(r.iin).padStart(12, '0') : '', hired = str(r.hired) ? parseDate(r.hired instanceof Date || typeof r.hired === 'number' ? r.hired : str(r.hired)) : null;
+      if (iin && !bornOf(iin)) e.push(`ИИН «${str(r.iin)}» с ошибкой`); if (str(r.hired) && !hired) e.push(`приём «${str(r.hired)}» — не дата`); if (e.length) return bad(i, `${name}: ${e.join('; ')}`);
       const f = { name: name.slice(0, 200) }; if (str(r.post)) f.post = str(r.post); if (str(r.phone)) f.phone = str(r.phone); if (rate != null) f.rate = rate;
+      if (pay) f.pay = has(pay, 'сдел', 'м3', 'м³') ? 'piece' : has(pay, 'час') ? 'hour' : has(pay, 'смен', 'день', 'днев') ? 'day' : 'month';
+      if (sched) f.sched = has(sched, 'сутк', '1/3', 'трое') ? '13' : has(sched, 'шест', '6') ? '6' : has(sched, 'пят', '5') ? '5' : has(sched, '2') ? '22' : '5';
+      if (iin) { f.iin = iin; f.born = bornOf(iin); } if (hired) f.hired = hired; if (str(r.iik)) f.iik = str(r.iik).replace(/\s/g, '').toUpperCase();
       if (d) f.dept = has(d, 'произв', 'цех') ? 'prod' : has(d, 'прода', 'сбыт', 'отгруз', 'склад') ? 'sales' : 'admin';
       ops.push({ kind: 'employee', old: ix.get(norm(name)), f, i, name });
     });

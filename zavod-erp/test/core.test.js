@@ -245,3 +245,15 @@ test('новая загрузка сама находит свободный а�
   const b = p.call('make', { kind: 'load' }).obj; assert.notEqual(b.eq, a.eq); p.add('load', { ...b, lines: L });
   const c = p.call('make', { kind: 'load' }).obj; assert.equal(c.eq, a.eq); assert.equal(c.start, a.end);
 });
+
+test('история: видно, какую строку и какую цифру поменяли', () => {
+  const p = plant(), { cl } = fill(p), { eng, call, add, saved } = p, last = () => saved.at(-1)[1].diff;
+  let o = add('order', { partner: cl.id, date: '2026-09-15', lines: [{ item: 'it-b200', qty: 24 }, { item: 'it-b100', qty: 12 }] });
+  o = call('save', { kind: 'order', obj: { ...o, lines: [{ ...o.lines[0], qty: 36 }, o.lines[1]] } }).obj;
+  let d = last().find(x => x.f === eng.name('item', 'it-b200')); assert.match(d.a, /24/); assert.match(d.b, /36/); assert.ok(!last().some(x => x.f === eng.name('item', 'it-b100')), 'нетронутая строка в историю не попадает');
+  o = call('save', { kind: 'order', obj: { ...o, lines: [o.lines[0], { item: 'it-b2', qty: 5 }] } }).obj;
+  assert.ok(last().some(x => /убрано/.test(x.f) && /12/.test(x.a))); assert.ok(last().some(x => /добавлено/.test(x.f) && /5/.test(x.b)));
+  // табель: какие дни поменяли
+  const em = add('employee', { name: 'Иванов', pay: 'month', rate: 300000 }).id, t = add('tabel', { date: '2026-09-30', lines: [{ employee: em, m: '8,8,8' }] }); call('save', { kind: 'tabel', obj: { ...t, lines: [{ employee: em, m: '8,О,О' }] } });
+  d = last().find(x => x.f === 'Иванов'); assert.match(d.a, /2: 8 · 3: 8/); assert.match(d.b, /2: О · 3: О/);
+});

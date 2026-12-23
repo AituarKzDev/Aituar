@@ -108,3 +108,30 @@ test('ведомости прошлых версий и одна ставка с
   const o = add('salary', { date: '2026-11-30', mode: 'flat', tax: 20, lines: [{ employee: e.id, base: 200000, bonus: 10000 }] }); assert.deepEqual(pick(o, 'total', 'held', 'taxSum', 'pay', 'cost'), { total: 210000, held: 0, taxSum: 42000, pay: 210000, cost: 252000 }); balanced(eng);
   p.call('act', { kind: 'salary', id: o.id, act: 'paytax' }); const x = eng.linked('salary', o.id, 'payout'); assert.equal(x.length, 1); assert.equal(x[0].sum, 42000); assert.equal(x[0].tax, null);
 });
+
+test('загрузка сотрудников из Excel понимает график, вид оплаты и ИИН', () => {
+  const { eng, call } = plant(), iin = '850615300017'; // выдуманный номер: мужчина, 15.06.1985
+  const rows = [{ name: 'Иванов Иван', post: 'Оператор', dept: 'Цех', pay: 'за смену', rate: '15 000', sched: '2 через 2', hired: '01.02.2024', iin, iik: 'kz12 3456' }, { name: 'Петров Пётр', dept: 'Склад', pay: 'сдельно, м3', rate: 210, sched: '5/2' }, { name: 'Ошибкин', iin: '991399300017' }];
+  const dry = call('import', { target: 'employees', rows, dry: true }, 'accountant'); assert.equal(dry.errors.length, 1); assert.match(dry.errors[0].msg, /ИИН/);
+  call('import', { target: 'employees', rows: rows.slice(0, 2) }, 'accountant'); const a = eng.list('employee', x => x.name === 'Иванов Иван')[0], b = eng.list('employee', x => x.name === 'Петров Пётр')[0];
+  assert.deepEqual([a.dept, a.pay, a.rate, a.sched, a.hired, a.born, a.iik], ['prod', 'day', 15000, '22', '2024-02-01', '1985-06-15', 'KZ123456']); assert.deepEqual([b.dept, b.pay, b.sched], ['sales', 'piece', '5']);
+});
+
+test('закрытие месяца напоминает о табелях, зарплате и просроченных налогах', () => {
+  const { eng, call, add } = plant(); eng.patch('org', 'main', { neg: true }, { trusted: true });
+  const em = add('employee', { name: 'Иванов', pay: 'month', rate: 300000 }).id, step = (m, id) => call('work', { name: 'close', month: m }, 'accountant').steps.find(x => x.id === id);
+  assert.equal(step('2026-08', 'tabel').state, 'todo'); assert.equal(step('2026-08', 'salary').state, 'todo'); assert.match(step('2026-08', 'tabel').text, /Иванов/);
+  const t = add('tabel', { date: '2026-07-31', lines: [{ employee: em }] }); call('fill', { kind: 'tabel', obj: t, what: 'sched' }); add('tabel', call('fill', { kind: 'tabel', obj: t, what: 'sched' }).obj); assert.equal(step('2026-07', 'tabel').state, 'ok');
+  add('salary', call('fill', { kind: 'salary', obj: { date: '2026-07-31', mode: 'law' }, what: 'staff' }).obj); assert.equal(step('2026-07', 'salary').state, 'ok');
+  // налоги за июль надо было заплатить до 25 августа, сегодня 15 сентября
+  assert.equal(step('2026-08', 'paytax').state, 'warn'); assert.match(step('2026-08', 'paytax').text, /ОПВ/);
+});
+
+test('о выплате сотруднику не узнают из обсуждений и уведомлений', () => {
+  const { eng, call, add } = plant(), em = add('employee', { name: 'Иванов', pay: 'month', rate: 300000 }).id;
+  const o = add('payout', { date: '2026-09-15', article: 'ar-salary', employee: em, sum: 100000 }, 'accountant', { post: undefined });
+  assert.ok(!call('talk', { kind: 'payout', id: o.id }, 'accountant').people.some(x => x.id === 'u-supply'), 'снабжение нельзя упомянуть'); call('say', { kind: 'payout', id: o.id, text: 'Выдать сегодня', at: ['u-supply', 'u-director'] }, 'accountant');
+  assert.equal(call('bell', {}, 'supply').n, 0); assert.ok(call('bell', {}, 'director').n >= 1); assert.throws(() => call('talk', { kind: 'payout', id: o.id }, 'supply'));
+  // а свои заявки поставщикам снабжение видит как раньше
+  const s = add('partner', { name: 'Поставщик', role: 'supplier' }), x = add('payout', { date: '2026-09-15', article: 'ar-supplier', partner: s.id, sum: 5000 }, 'supply', { post: undefined }); assert.ok(call('list', { kind: 'payout' }, 'supply').rows.some(r => r.id === x.id)); assert.ok(!call('list', { kind: 'payout' }, 'supply').rows.some(r => r.id === o.id)); assert.ok(eng.get('payout', o.id));
+});

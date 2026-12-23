@@ -200,7 +200,7 @@ export const KINDS = {
       mas: n('Выход годного с массива, м³', { hint: 'Сколько м³ блоков получается из одной заливки' }), loads: n('Загрузок автоклава в сутки'), workdays: e('Завод льёт', [['7', 'Без выходных'], ['6', 'Пн–Сб'], ['5', 'Пн–Пт']], { def: '6' }),
       kmPrice: m('Доставка за 1 км, ₸'), m3Price: m('Доставка по городу за 1 м³, ₸'), minTruck: i('Поддонов в длинномере'),
       disc: p('Скидка без согласования, %', { hint: 'Больше — заказ уходит на согласование директору' }), quoteDays: i('КП действует, дней', { def: 5 }),
-      tax: p('Налоги и отчисления сверх зарплаты, %', { hint: 'Управленческая ставка — уточните у бухгалтера' }), planM3: n('План продаж в месяц, м³'), planOut: n('План выпуска в месяц, м³'),
+      tax: p('Налоги сверх зарплаты одной ставкой, %', { hint: 'Нужно, только если в ведомости выбрано «Одной ставкой сверху». По закону РК программа считает сама' }), planM3: n('План продаж в месяц, м³'), planOut: n('План выпуска в месяц, м³'),
       lock: d('Запрет изменений до даты', { hint: 'Документы раньше этой даты никто, кроме администратора, не изменит' }), neg: b('Разрешить уход склада в минус'),
       cert: s('Сертификат (номер)'), certTill: d('Сертификат действует до'), gost: s('Стандарт', { def: 'ГОСТ 31360-2007' }), quoteNote: tx('Текст в конце КП', { span: 2 }), extra: { t: 'j', label: 'Свои поля', ro: 1 }, demo: b('Демо-данные', { ro: 1, hideEmpty: 1 }),
     },
@@ -407,7 +407,7 @@ export const KINDS = {
   payout: {
     type: 'doc', posts: 1, one: 'Платёж', many: 'Платежи и заявки на оплату', prefix: 'ДР', icon: 'moneyout', stateField: 'state', postState: 'paid', unpostState: 'ok',
     about: 'Сотрудник создаёт заявку, директор согласует, бухгалтер оплачивает.',
-    fields: { date: d('Дата', { req: 1, def: 'today' }), due: d('Оплатить до'), state: e('Состояние', [['req', 'Ждёт согласования', 'warn'], ['ok', 'Согласован', 'info'], ['paid', 'Оплачен', 'ok'], ['no', 'Отклонён', 'bad']], { def: 'req', ro: 1 }), sum: m('Сумма', { req: 1 }), account: r('Откуда платим', 'account', { def: 'acc' }), partner: r('Кому', 'partner', { span: 2 }), article: r('Статья', 'article', { req: 1, def: 'payout', filter: { dir: ['out', 'any'] } }), contract: r('Договор', 'contract', { dep: 'partner' }), employee: r('Сотруднику', 'employee'), tax: e('Какой налог', [...TAXES.map(x => [x[0], x[1]]), ['hold', 'Прочие удержания']], { show: o => o.acc === '3190' }), salary: r('По ведомости', 'salary', { ro: 1, hideEmpty: 1 }), acc: s('Счёт учёта', ro), doc: s('№ платёжки'), who: r('Кто просит', 'user', { def: 'me' }), purpose: tx('За что', { span: 2 }) },
+    fields: { date: d('Дата', { req: 1, def: 'today' }), due: d('Оплатить до'), state: e('Состояние', [['req', 'Ждёт согласования', 'warn'], ['ok', 'Согласован', 'info'], ['paid', 'Оплачен', 'ok'], ['no', 'Отклонён', 'bad']], { def: 'req', ro: 1 }), sum: m('Сумма', { req: 1 }), account: r('Откуда платим', 'account', { def: 'acc' }), partner: r('Кому', 'partner', { span: 2 }), article: r('Статья', 'article', { req: 1, def: 'payout', filter: { dir: ['out', 'any'] } }), contract: r('Договор', 'contract', { dep: 'partner' }), employee: r('Сотруднику', 'employee'), tax: e('Какой налог', [...TAXES.map(x => [x[0], x[1]]), ['hold', 'Прочие удержания']], { show: o => o.acc === '3190' }), salary: r('По ведомости', 'salary', { ro: 1, hideEmpty: 1 }), acc: s('Счёт учёта', hid), doc: s('№ платёжки'), who: r('Кто просит', 'user', { def: 'me' }), purpose: tx('За что', { span: 2 }) },
     tables: { staff: { label: 'Кому выплачиваем', show: o => o.acc === '3350' && !o.employee, fills: [['due', 'Все, кому должны']], cols: { employee: r('Сотрудник', 'employee', { req: 1, w: 260 }), sum: m('Сумма', { req: 1, tot: 1 }) } } },
     form: [['partner', 'employee', 'article', 'tax', 'sum', 'due', 'date', 'account', 'contract', 'doc', 'who', 'salary', 'purpose']], list: ['no', 'date', 'partner', 'employee', 'sum', 'article', 'due', 'state'], filters: ['state', 'account', 'article', 'partner'], sums: ['sum'], base: ['payout'], prints: ['payoutdoc', 'paysheet'],
   },
@@ -427,21 +427,21 @@ export const KINDS = {
     form: [['type', 'sum', 'date', 'partner', 'contract', 'order', 'partner2', 'contract2', 'order2', 'what', 'note']], list: ['no', 'date', 'type', 'partner', 'sum', 'note'], filters: ['type', 'partner'], sums: ['sum'], base: [], prints: [],
   },
   salary: {
-    type: 'doc', posts: 1, one: 'Начисление зарплаты', many: 'Начисление зарплаты', prefix: 'ЗН', icon: 'person', secret: 'salary',
+    type: 'doc', posts: 1, broad: 1, one: 'Начисление зарплаты', many: 'Начисление зарплаты', prefix: 'ЗН', icon: 'person', secret: 'salary',
     about: 'Раз в месяц: оклады, смены и сделка по табелю, отпускные, больничные, налоги по закону и суммы на руки.',
     fields: {
       date: d('За месяц (последний день)', { req: 1, def: 'month' }), mode: e('Налоги считать', [['law', 'По закону РК'], ['flat', 'Одной ставкой сверху']], { req: 1, def: 'law' }), work: i('Рабочих дней в месяце', { def: 22 }), m3: n('Выпуск за месяц, м³', { hint: 'Для сдельной оплаты' }), tax: p('Налоги и отчисления сверху, %', { def: 'tax', show: o => o.mode === 'flat' }),
       total: m('Начислено', ro), held: m('Налоги из зарплаты', ro), hold: m('Прочие удержания', ro), taxSum: m('Налоги и взносы завода сверху', ro), cost: m('Всего обошлось заводу', ro), pay: m('На руки', ro), note: tx('Комментарий', { span: 2 }),
     },
     tables: { lines: { label: 'Сотрудники', req: 1, fills: [['staff', 'Заполнить по табелю и ставкам']], cols: {
-      employee: r('Сотрудник', 'employee', { req: 1, w: 200 }), days: n('Дней', { w: 64 }), base: m('Начислено', { tot: 1, w: 104 }), bonus: m('Премия', { tot: 1, w: 92 }), vac: m('Отпускные', { tot: 1, w: 92 }), sick: m('Больничный', { tot: 1, w: 92 }), gross: m('Всего', { ro: 1, tot: 1 }),
-      ...Object.fromEntries(TAXES.filter(x => x[3]).map(x => [x[0], m(x[1], { tot: 1, w: 86, show: o => o.mode !== 'flat' })])), hold: m('Удержать ещё', { tot: 1, w: 92 }), sum: m('На руки', { ro: 1, tot: 1 }),
+      employee: r('Сотрудник', 'employee', { req: 1, w: 160 }), days: n('Дней', { w: 52 }), base: m('Начислено', { tot: 1, w: 92 }), bonus: m('Премия', { tot: 1, w: 82 }), vac: m('Отпускные', { tot: 1, w: 84 }), sick: m('Больничный', { tot: 1, w: 90 }), gross: m('Всего', { ro: 1, tot: 1 }),
+      ...Object.fromEntries(TAXES.filter(x => x[3]).map(x => [x[0], m(x[1], { tot: 1, w: 76, show: o => o.mode !== 'flat' })])), hold: m('Удержать', { tot: 1, w: 80 }), sum: m('На руки', { ro: 1, tot: 1 }),
       own: b('Налоги вписаны вручную', hid), ...Object.fromEntries(TAXES.filter(x => !x[3]).map(x => [x[0], m(x[1], hid)])), inc: m('Облагаемый доход', hid), soc: m('Социальный вычет', hid), ded: m('Вычет 30 МРП', hid), yt: m('Облагаемый доход с начала года', hid), ys: m('Социальный вычет с начала года', hid), yd: m('Вычет с начала года', hid),
     } } },
     form: [['date', 'mode', 'work', 'm3', 'tax', 'note']], totals: ['total', 'held', 'hold', 'taxSum', 'cost', 'pay'], list: ['no', 'date', 'total', 'held', 'pay', 'taxSum', 'cost', 'note'], filters: [], sums: ['total', 'held', 'pay', 'taxSum', 'cost'], base: ['payout'], prints: ['payroll', 'payslip'],
   },
   tabel: {
-    type: 'doc', locks: 1, one: 'Табель', many: 'Табель рабочего времени', prefix: 'ТБ', icon: 'calendar', title: o => `Табель за ${fmonth(o.date) || 'месяц'}` + (o.dept ? ', ' + DEPTS.find(x => x[0] === o.dept)?.[1].toLowerCase() : ''),
+    type: 'doc', locks: 1, broad: 1, one: 'Табель', many: 'Табель рабочего времени', prefix: 'ТБ', icon: 'calendar', title: o => `Табель за ${fmonth(o.date) || 'месяц'}` + (o.dept ? ', ' + DEPTS.find(x => x[0] === o.dept)?.[1].toLowerCase() : ''),
     about: 'Кто сколько отработал. По табелю считаются зарплата за смены и сделку, отпускные и больничные.',
     fields: { date: d('За месяц (последний день)', { req: 1, def: 'monthEnd' }), dept: e('Подразделение', DEPTS), done: b('Заполнен, можно считать зарплату'), people: i('Человек', ro), days: n('Отработано смен', ro), hours: n('Отработано часов', ro), note: tx('Комментарий', { span: 2 }) },
     tables: { lines: { label: 'Отметки по дням', req: 1, ui: 'tabel', fills: [['sched', 'Заполнить по графику']], cols: { employee: r('Сотрудник', 'employee', { req: 1, w: 200 }), m: s('Отметки'), days: n('Смен', { ro: 1, tot: 1 }), hours: n('Часов', { ro: 1, tot: 1 }), vac: i('Отпуск', { ro: 1, tot: 1 }), sick: i('Больничный', { ro: 1, tot: 1 }), miss: i('Не был', { ro: 1, tot: 1 }) } } },

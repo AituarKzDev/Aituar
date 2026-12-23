@@ -1,14 +1,15 @@
 // Печатные формы: КП, счёт, договор, накладная, паспорт качества и другие. Каждая форма — функция, которая собирает лист.
 import { h, icon, put, btn, toast, oops, spinner, dialog } from './dom.js';
 import { S, call, nameOf } from './api.js';
-import { KINDS, opt, optLabel, HOW, SHIFTS } from '../core/schema.js';
+import { KINDS, opt, optLabel, HOW, SHIFTS, DEPTS } from '../core/schema.js';
+import { TAXES, HELD, OVER, MARKS, taxName, taxTill, parseMarks, daysOf, dayOff } from '../core/pay.js';
 import { recipeOf, needFor, isM3 } from '../core/rules.js';
 import { ctx } from './api.js';
 import { chart, val } from './blocks.js';
 import { logo, YELLOW, RED } from './brand.js';
-import { fdate, fdateLong, fmt, money, qty, moneyWords, qtyWords, sum, r2, r3, phone, today, addDays, plural, fmonth } from '../core/util.js';
+import { fdate, fdateLong, fmt, money, qty, moneyWords, qtyWords, sum, r2, r3, phone, today, addDays, plural, fmonth, monthOf, weekday, count, DAYS_SH } from '../core/util.js';
 
-export const PRINTS = { quote: 'Коммерческое предложение', pricelist: 'Прайс-лист', invoice: 'Счёт на оплату', contractdoc: 'Договор поставки', waybill: 'Накладная (форма З-2)', act: 'Акт на доставку и услуги (форма Р-1)', ttn: 'Товарно-транспортная накладная', passport: 'Паспорт качества', pass: 'Пропуск на выезд', purchasedoc: 'Заказ поставщику', inventorydoc: 'Инвентаризационная опись', shifttask: 'Сменное задание', payoutdoc: 'Заявка на платёж', payroll: 'Расчётная ведомость', recon: 'Акт сверки' };
+export const PRINTS = { quote: 'Коммерческое предложение', pricelist: 'Прайс-лист', invoice: 'Счёт на оплату', contractdoc: 'Договор поставки', waybill: 'Накладная (форма З-2)', act: 'Акт на доставку и услуги (форма Р-1)', ttn: 'Товарно-транспортная накладная', passport: 'Паспорт качества', pass: 'Пропуск на выезд', purchasedoc: 'Заказ поставщику', inventorydoc: 'Инвентаризационная опись', shifttask: 'Сменное задание', payoutdoc: 'Заявка на платёж', payroll: 'Расчётная ведомость', payslip: 'Расчётные листы сотрудникам', paysheet: 'Платёжная ведомость', tabel: 'Табель рабочего времени', recon: 'Акт сверки' };
 
 const m2 = v => v == null ? '' : fmt(v, 2, 2);
 const full = p => !p ? '' : p.full || ({ too: 'ТОО ', ip: 'ИП ', ao: 'АО ' }[p.form] && !/^(тоо|ип|ао)\s/i.test(p.name || '') ? { too: 'ТОО ', ip: 'ИП ', ao: 'АО ' }[p.form] + (/[«"]/.test(p.name) || p.form === 'ip' ? p.name : `«${p.name}»`) : p.name || '');
@@ -25,7 +26,7 @@ const goods = (o, { pal = true } = {}) => {
 /** Услуги в отгрузке: доставка, разгрузка. В накладную на товар они не входят — на них отдельный акт. */
 const isServ = l => it(l.item)?.type === 'service', vatIn = (s, v) => v ? r2(s * v / (100 + v)) : 0;
 const services = o => [...(o.lines || []).filter(isServ).map(l => ({ name: it(l.item).name, unit: it(l.item).unit, qty: l.qty, price: l.price, sum: l.sum })), ...(o.deliv ? [{ name: 'Доставка' + (o.object ? ': ' + o.object : ''), unit: 'усл.', qty: 1, price: o.deliv, sum: o.deliv }] : [])];
-export const printsFor = (kind, o) => (KINDS[kind].prints || []).filter(p => p !== 'act' || services(o).length);
+export const printsFor = (kind, o) => (KINDS[kind].prints || []).filter(p => p === 'act' ? services(o).length : p === 'paysheet' ? o.staff?.length : true);
 const officeNote = () => h('p.p-small.no-print', 'Форма составлена по образцу приказа № 562. Перед первым использованием сверьте её с бухгалтером.');
 /** Фирменная шапка: логотип, реквизиты и полоса-блок. Свой логотип для печати можно загрузить в настройках завода. */
 const rule = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 720 8'); s.setAttribute('preserveAspectRatio', 'none'); s.setAttribute('class', 'p-rule'); s.setAttribute('aria-hidden', 'true'); for (const [d, f] of [['M0 4H715L719 8H4Z', RED], ['M0 0H715V4.6H0Z', YELLOW]]) { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', f); s.append(p); } return s; };
@@ -94,8 +95,35 @@ const FORMS = {
     const need = [...needFor(ctx, o.lines, 'material')];
     return [head(), title('Сменное задание', 'на ' + fdateLong(o.date)), T(['№', 'Продукция', 'Массивов', 'м³', 'Для кого, примечание', 'Залито (факт)'], o.lines.map((l, i) => [i + 1, it(l.item)?.name, { n: l.mas }, { n: qty(l.qty) }, l.note, '']), [[{ span: 2, t: 'Всего' }, { n: o.mas }, { n: qty(o.vol) }, '', '']]), need.length > 0 && [h('h3', 'Сырьё по норме'), T(['Сырьё', 'Ед.', 'На смену', 'На 1 массив', 'Израсходовано (факт)'], need.map(([k, v]) => [it(k)?.name, it(k)?.unit, { n: fmt(v, 2) }, { n: o.mas ? fmt(v / o.mas, 3) : '' }, '']))], o.note && h('p', h('b', 'Указания: '), o.note), h('div.p-two', sign('Задание выдал', ''), sign('Мастер смены', ''))];
   },
-  payoutdoc({ o, p }) { return [head(), title(`Заявка на платёж № ${o.no}`, 'от ' + fdateLong(o.date)), T(['', ''], [['Кому', p ? req(p) : nameOf('employee', o.employee)], ['Сумма', `${money(o.sum)} (${moneyWords(o.sum)})`], ['Статья', nameOf('article', o.article)], ['Оплатить до', o.due ? fdateLong(o.due) : ''], ['За что', o.purpose || ''], ['Откуда', nameOf('account', o.account)], ['Состояние', optLabel(KINDS.payout.fields.state, o.state)], ['Реквизиты', p?.iik ? `ИИК ${p.iik}, ${p.bank || ''}, БИК ${p.bik || ''}` : '']].filter(r => r[1])), sign('Заявитель', nameOf('user', o.who)), sign('Согласовал', org().boss), sign('Главный бухгалтер', org().chief)]; },
-  payroll({ o }) { return [head(), title('Расчётно-платёжная ведомость', `№ ${o.no} за ${fmonth(o.date)}`), T(['№', 'Сотрудник', 'Должность', 'Дней', 'Начислено', 'Премия', 'Удержано', 'К выплате', 'Подпись'], o.lines.map((l, i) => [i + 1, nameOf('employee', l.employee), ctx.get('employee', l.employee)?.post || '', { n: qty(l.days) }, { n: m2(l.base) }, { n: m2(l.bonus) }, { n: m2(l.hold) }, { n: m2(l.sum) }, '']), [[{ span: 4, t: 'Итого' }, { n: m2(sum(o.lines, l => l.base)) }, { n: m2(sum(o.lines, l => l.bonus)) }, { n: m2(o.hold) }, { n: m2(o.pay) }, '']]), h('div.p-two', sign('Директор', org().boss), sign('Главный бухгалтер', org().chief))]; },
+  payoutdoc({ o, p }) { return [head(), title(`Заявка на платёж № ${o.no}`, 'от ' + fdateLong(o.date)), T(['', ''], [['Кому', p ? req(p) : o.employee ? nameOf('employee', o.employee) : o.staff?.length ? `Сотрудникам по списку, ${count(o.staff.length, 'человек', 'человека', 'человек')}` : ''], ['Налог', o.tax ? taxName(o.tax) : ''], ['Сумма', `${money(o.sum)} (${moneyWords(o.sum)})`], ['Статья', nameOf('article', o.article)], ['Оплатить до', o.due ? fdateLong(o.due) : ''], ['За что', o.purpose || ''], ['Откуда', nameOf('account', o.account)], ['Состояние', optLabel(KINDS.payout.fields.state, o.state)], ['Реквизиты', p?.iik ? `ИИК ${p.iik}, ${p.bank || ''}, БИК ${p.bik || ''}` : '']].filter(r => r[1])), sign('Заявитель', nameOf('user', o.who)), sign('Согласовал', org().boss), sign('Главный бухгалтер', org().chief)]; },
+  payroll({ o }) {
+    const flat = o.mode === 'flat', cols = [['base', 'Оклад, сделка', 1], ['bonus', 'Премия'], ['vac', 'Отпускные'], ['sick', 'Больничный'], ['gross', 'Всего начислено', 1], ...(flat ? [] : HELD.map(k => [k, taxName(k), 1])), ['hold', 'Прочие удержания'], ['sum', 'На руки', 1]].filter(c => c[2] || o.lines.some(l => l[c[0]])), tot = k => sum(o.lines, l => l[k] || 0), whole = o.lines.every(l => cols.every(c => Number.isInteger(l[c[0]] || 0))), f = v => !v ? '' : whole ? fmt(v) : m2(v);
+    return [head(), title('Расчётная ведомость', `№ ${o.no} за ${fmonth(o.date)}, суммы в тенге`), T(['№', 'Сотрудник', 'Дней', ...cols.map(c => c[1])], o.lines.map((l, i) => [i + 1, [h('b', nameOf('employee', l.employee)), h('div.p-small', ctx.get('employee', l.employee)?.post || '')], { n: qty(l.days) }, ...cols.map(c => ({ n: f(l[c[0]]) }))]), [[{ span: 3, t: 'Итого' }, ...cols.map(c => ({ n: f(tot(c[0])) }))]]),
+      h('p', h('b', 'Налоги и взносы завода сверху: '), flat ? `${m2(o.taxSum)} ₸ (${fmt(o.tax)} % от начисленного)` : OVER.filter(k => tot(k)).map(k => `${taxName(k)} ${m2(tot(k))}`).join(', ') + `. Всего ${m2(o.taxSum)} ₸`, '. ', h('b', 'Всего расходов завода: '), m2(o.cost) + ' ₸.', !flat && ` Заплатить налоги до ${fdateLong(taxTill(o.date))}`), h('div.p-two', sign('Директор', org().boss), sign('Главный бухгалтер', org().chief))];
+  },
+  /** Каждому сотруднику — из чего сложилась сумма на руки. По три-четыре листка на странице. */
+  payslip({ o }) {
+    const flat = o.mode === 'flat', BASE = { day: 'Оплата за смены', hour: 'Оплата за часы', piece: 'Сдельная оплата' }, long = Object.fromEntries(TAXES.map(x => [x[0], `${x[2]} (${x[1]})`]));
+    const slips = o.lines.map(l => {
+      const e = ctx.get('employee', l.employee) || {}, plus = [[BASE[e.pay] || 'Оклад за отработанные дни', l.base], ['Премия', l.bonus], ['Отпускные', l.vac], ['Больничный', l.sick]].filter(x => x[1]), minus = [...(flat ? [] : HELD.map(k => [long[k], l[k]])), ['Прочие удержания', l.hold]].filter(x => x[1]), n = Math.max(plus.length, minus.length), gross = l.gross ?? (l.base || 0) + (l.bonus || 0);
+      return h('section.slip', { data: { id: l.employee } }, h('header', h('div', h('b', nameOf('employee', l.employee)), h('span', [e.post, DEPTS.find(d => d[0] === e.dept)?.[1].toLowerCase()].filter(Boolean).join(', '))), h('div', h('b', `Расчётный лист за ${fmonth(o.date)}`), h('span', org().name))),
+        h('table.p', h('thead', h('tr', h('th', { colspan: 2 }, 'Начислено'), h('th', { colspan: 2 }, 'Удержано'))), h('tbody', Array.from({ length: n }, (_, i) => h('tr', [plus[i], minus[i]].flatMap(x => [h('td', x?.[0] || ''), h('td.r', x ? m2(x[1]) : '')]))), h('tr.sum', h('td', 'Всего начислено'), h('td.r', m2(gross)), h('td', 'Всего удержано'), h('td.r', m2(r2(gross - l.sum))))) ),
+        h('p', h('b', `К выплате: ${m2(l.sum)} ₸`), l.days ? `. Отработано: ${qty(l.days)} ${plural(Math.round(l.days), 'день', 'дня', 'дней')}` : ''), !flat && h('p.p-small', 'Сверх этого завод заплатил за вас: ', OVER.filter(k => l[k]).map(k => `${taxName(k)} ${m2(l[k])}`).join(', ') + ' ₸'));
+    });
+    const one = h('select.inp', { 'aria-label': 'Чьи листы печатать', onchange: () => { for (const s of slips) s.hidden = !!one.value && s.dataset.id !== one.value; } }, h('option', { value: '' }, 'Всем сотрудникам'), o.lines.map(l => h('option', { value: l.employee }, nameOf('employee', l.employee))));
+    return [o.lines.length > 1 && h('div.no-print.pick-one', one), ...slips];
+  },
+  paysheet({ o }) {
+    const a = (S.look.account || []).find(x => x.id === o.account), bank = a?.type !== 'cash', e = id => ctx.get('employee', id) || {};
+    return [head(), title('Платёжная ведомость', `№ ${o.no} от ${fdateLong(o.date)}`), o.purpose && h('p', h('b', 'Основание: '), o.purpose), T(['№', 'Сотрудник', 'Должность', ...(bank ? ['Счёт (ИИК)'] : []), 'Сумма, ₸', ...(bank ? [] : ['Подпись'])], o.staff.map((l, i) => [i + 1, nameOf('employee', l.employee), e(l.employee).post || '', ...(bank ? [e(l.employee).iik || ''] : []), { n: m2(l.sum) }, ...(bank ? [] : [''])]), [[{ span: bank ? 4 : 3, t: 'Итого' }, { n: m2(sum(o.staff, l => l.sum)) }, ...(bank ? [] : [''])]]),
+      h('p', h('b', 'Сумма прописью: '), moneyWords(o.sum)), h('div.p-two', sign('Директор', org().boss), sign('Главный бухгалтер', org().chief)), !bank && sign('Выдал кассир', '')];
+  },
+  tabel({ o }) {
+    const m = monthOf(o.date), days = daysOf(m), off = days.map(d => dayOff(org(), d)), tot = [['days', 'Смен'], ['hours', 'Часов'], ['vac', 'Отпуск'], ['sick', 'Больн.'], ['miss', 'Не был']];
+    return [title('Табель учёта рабочего времени', [`за ${fmonth(o.date)}`, DEPTS.find(x => x[0] === o.dept)?.[1].toLowerCase(), org().name].filter(Boolean).join(', ')),
+      h('table.p.p-tab', h('thead', h('tr', h('th', '№'), h('th', 'Сотрудник, должность'), days.map((d, i) => h('th', { class: off[i] ? 'off' : '' }, i + 1, h('br'), DAYS_SH[weekday(d)])), tot.map(x => h('th', x[1])))), h('tbody', o.lines.map((l, i) => { const a = parseMarks(l.m, days.length), e = ctx.get('employee', l.employee); return h('tr', h('td', i + 1), h('td.nm', h('b', nameOf('employee', l.employee)), e?.post && h('span', e.post)), a.map((v, k) => h('td.c', { class: off[k] ? 'off' : '' }, /^\d/.test(v) ? qty(Number(v)) : v)), tot.map(x => h('td.r', l[x[0]] ? qty(l[x[0]]) : ''))); }))),
+      h('p.p-small', 'Число — часы работы. ' + MARKS.map(x => `${x[0]} — ${x[1].toLowerCase()}`).join(', ') + '.'), h('div.p-two', sign('Табель составил', ''), sign('Директор', org().boss))];
+  },
   report({ data: d }) {
     const cell = (c, v) => v == null || v === '' ? '' : Array.isArray(v) ? opt(KINDS[v[0]].fields[KINDS[v[0]].stateField], v[1])?.[1] : c.t === 'm' ? (d.exact ? m2(v) : fmt(v)) : val(c.t, v), num = c => 'mnip'.includes(c.t), row = (b, r, i) => b.cols.map((c, k) => { const v = i === 'sum' && k === 0 && r[c.name] == null ? 'Итого' : cell(c, r[c.name]), x = r._bold || i === 'sum' ? h('b', v) : v; return num(c) ? { n: x } : x; });
     return [head(), title(d.title, d.sub), d.blocks.map(b => b.type === 'kpi' ? [b.title && h('h3', b.title), h('div.p-kpi', b.items.map(x => h('div', h('span', x.label), h('b', x.t === 'm' ? fmt(x.v) + ' ₸' : val(x.t, x.v, x.unit)), x.sub && h('small', x.sub))))] : b.type === 'chart' ? chart(b) : b.type === 'text' ? h('p', b.text) : [h('h3', b.title), b.rows.length ? T(b.cols.map(c => c.label), [...b.rows.slice(0, 3000).map((r, i) => row(b, r, i)), ...(b.sums && b.rows.length > 1 ? [row(b, b.sums, 'sum')] : [])]) : h('p', 'Нет данных за этот период')]), h('p.p-small', 'Сформировано ' + fdate(today()) + (d.exact ? '' : '. Суммы в таблицах округлены до тенге') )];
@@ -109,10 +137,12 @@ const FORMS = {
 };
 
 /** Утверждённые и юридические формы печатаются обычным шрифтом. */
-const FORMAL = ['waybill', 'act', 'ttn', 'contractdoc', 'recon', 'payroll'];
+const FORMAL = ['waybill', 'act', 'ttn', 'contractdoc', 'recon', 'payroll', 'payslip', 'paysheet', 'tabel'];
+/** Широкие формы печатаются на альбомном листе. */
+const WIDE = ['waybill', 'act', 'payroll', 'tabel'];
 /** Показать лист и напечатать. from: {kind, id} или {data} (для отчётов). */
 export async function printForm(name, from) {
-  const land = name === 'waybill' || name === 'act' || name === 'payroll' || (name === 'report' && from.data.blocks.some(b => b.type === 'table' && b.cols.length > 7)), sheet = h('article.sheet' + (land ? '.land' : '') + (FORMAL.includes(name) ? '.form' : ''), spinner()), what = name === 'report' ? from.data.title : PRINTS[name];
+  const land = WIDE.includes(name) || (name === 'report' && from.data.blocks.some(b => b.type === 'table' && b.cols.length > 7)), sheet = h('article.sheet' + (land ? '.land' : '') + (FORMAL.includes(name) ? '.form' : ''), spinner()), what = name === 'report' ? from.data.title : PRINTS[name];
   // альбомный лист: ориентацию задаём правилом @page — его понимают и старые браузеры
   const pg = land && h('style', '@page{size:A4 landscape;margin:10mm}'); if (pg) document.head.append(pg);
   const demo = S.mode === 'demo', done = dialog({ title: what, cls: 'paper', body: [demo && h('p.hint.no-print', 'В демо можно посмотреть лист. В рабочей программе здесь кнопка «Напечатать»: на принтер или в PDF.'), sheet], buttons: [{ label: 'Закрыть' }, !demo && { label: 'Напечатать', ic: 'print', main: true, run: () => { const old = document.title; document.title = `${what} ${from.no || ''}`.trim(); window.print(); document.title = old; } }].filter(Boolean) });

@@ -1,7 +1,7 @@
 // Обсуждение, файлы и уведомления: прикрепляются к любой записи, доступ — такой же, как к самой записи.
 import { fail, cmp, money, fdate } from './util.js';
 import { KINDS, docTitle, titleOf } from './schema.js';
-import { can, isBoss } from './rights.js';
+import { can, closed, isBoss } from './rights.js';
 
 export const FILE_MAX = 25e6;
 const key = (kind, id) => kind + ':' + id;
@@ -23,13 +23,13 @@ function involved(e, kind, o) {
   const s = new Set([o._by, o.manager, o.who, o.resp]); for (const x of talkOf(e, kind, o.id).notes) if (!x.auto) s.add(x._by);
   if (o.partner && ['order', 'shipment', 'contract', 'deal', 'claim'].includes(kind)) s.add(e.get('partner', o.partner)?.manager); if (o.order) s.add(e.get('order', o.order)?.manager); return s;
 }
-const readers = (e, kind, ids, but) => [...new Set(ids)].filter(id => { const u = id && id !== but && e.get('user', id); return u && !u.off && !u._del && can(u, kind); });
+const readers = (e, kind, o, ids, but) => [...new Set(ids)].filter(id => { const u = id && id !== but && e.get('user', id); return u && !u.off && !u._del && can(u, kind) && !closed(u, kind, o); });
 
 /** Записать сообщение. auto — программа сообщает о событии сама. */
 export function tell(e, kind, o, text, { user, to = [], at = [], auto = false } = {}) {
-  const who = readers(e, kind, auto ? to : [...to, ...at, ...involved(e, kind, o)], user?.id);
+  const who = readers(e, kind, o, auto ? to : [...to, ...at, ...involved(e, kind, o)], user?.id);
   if (auto && !who.length) return null;
-  return e.save('note', { of: key(kind, o.id), text, to: who, at: readers(e, kind, at, null), seen: [], auto }, { user, trusted: true, action: 'note' });
+  return e.save('note', { of: key(kind, o.id), text, to: who, at: readers(e, kind, o, at, null), seen: [], auto }, { user, trusted: true, action: 'note' });
 }
 /** Всем руководителям: согласовать, решить. */
 export const bosses = e => e.list('user', u => !u.off && isBoss(u)).map(u => u.id);
@@ -41,7 +41,7 @@ export const TALK_API = {
   talk({ kind, id }, user, need) {
     need(user, kind); const e = this.eng, o = e.get(kind, id); if (!o) fail('Запись не найдена'); const t = talkOf(e, kind, id), notes = t.notes.map(x => show(e, x, user));
     for (const x of t.notes) if (unreadBy(x, user)) e.quiet('note', x.id, { seen: [...(x.seen || []), user.id] });
-    return { notes, files: t.files.map(x => file(e, x, user)), can: canTalk(user), people: e.list('user', u => !u.off && u.id !== user.id && can(u, kind)).map(u => ({ id: u.id, name: u.name })) };
+    return { notes, files: t.files.map(x => file(e, x, user)), can: canTalk(user), people: e.list('user', u => !u.off && u.id !== user.id && can(u, kind) && !closed(u, kind, o)).map(u => ({ id: u.id, name: u.name })) };
   },
   say({ kind, id, text, at }, user, need) {
     need(user, kind); const e = this.eng, o = e.get(kind, id); if (!o) fail('Запись не найдена'); if (!canTalk(user)) fail('Писать могут все, кроме роли «Только просмотр»', { code: 'rights' });
@@ -59,7 +59,7 @@ export const TALK_API = {
   unsay({ id }, user) { const e = this.eng, x = e.get('note', id); if (!x || x._del) fail('Сообщение не найдено'); if ((x._by !== user.id || x.auto) && !isBoss(user)) fail('Удалить можно только своё сообщение', { code: 'rights' }); e.remove('note', id, { user, action: 'unnote' }); return { ok: true }; },
   /** Колокольчик: непрочитанное, адресованное этому человеку. */
   bell(p, user) {
-    const e = this.eng, rows = []; for (const x of e.data.note.values()) if (!x._del && unreadBy(x, user)) { const of = parent(x); if (e.get(of.kind, of.id) && can(user, of.kind)) rows.push({ nid: x.id, ...of, title: parentTitle(e, of), text: x.text.slice(0, 240), by: x.auto ? '' : e.name('user', x._by), at: x._at }); }
+    const e = this.eng, rows = []; for (const x of e.data.note.values()) if (!x._del && unreadBy(x, user)) { const of = parent(x); if (e.get(of.kind, of.id) && can(user, of.kind) && !closed(user, of.kind, e.get(of.kind, of.id))) rows.push({ nid: x.id, ...of, title: parentTitle(e, of), text: x.text.slice(0, 240), by: x.auto ? '' : e.name('user', x._by), at: x._at }); }
     rows.sort((a, b) => cmp(b.at, a.at)); return { n: rows.length, rows: rows.slice(0, 40) };
   },
   seen({ id }, user) { const e = this.eng; for (const x of id ? [e.get('note', id)] : [...e.data.note.values()]) if (x && unreadBy(x, user)) e.quiet('note', x.id, { seen: [...(x.seen || []), user.id] }); return { ok: true }; },

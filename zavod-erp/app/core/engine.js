@@ -300,16 +300,27 @@ export class Engine {
       default: return String(v).slice(0, long ? 5000 : 200);
     }
   }
-  _rows(T, rows) {
-    const c = Object.entries(T.cols), main = c.find(([, F]) => F.t === 'r' || F.t === 's')?.[0], q = c.find(([k, F]) => ['qty', 'fact', 'sum', 'q1', 'p0', 'mas'].includes(k))?.[0];
-    return (rows || []).slice(0, 12).map(x => this.show(T.cols[main], x[main]) + (q ? ` — ${this.show(T.cols[q], x[q])}` : '')).join('; ') + ((rows || []).length > 12 ? '…' : '');
+  /** Изменения в таблице документа построчно: что добавили, что убрали, какая цифра поменялась. */
+  _rows(T, was, now) {
+    const cols = Object.entries(T.cols).filter(([, F]) => !F.hide), main = cols.find(([, F]) => F.t === 'r' || F.t === 's')?.[0], q = cols.find(([k]) => ['qty', 'fact', 'sum', 'q1', 'p0', 'mas', 'days'].includes(k)), out = [];
+    const index = rows => { const n = new Map(), r = new Map(); for (const x of rows || []) { const k = String(main ? x[main] ?? '' : ''), i = (n.get(k) || 0) + 1; n.set(k, i); r.set(k + '\u0000' + i, x); } return r; }, name = x => (main && this.show(T.cols[main], x[main])) || 'строка';
+    const line = x => name(x) + (q && x[q[0]] != null ? ` — ${this.show(q[1], x[q[0]])}` : ''), m = q?.[1].mask ? { m: q[1].mask } : {}, a = index(was), b = index(now), gone = [...a].filter(([k]) => !b.has(k)).map(x => x[1]), fresh = [...b].filter(([k]) => !a.has(k)).map(x => x[1]);
+    const short = list => list.slice(0, 12).map(line).join('; ') + (list.length > 12 ? ` и ещё ${list.length - 12}` : '');
+    if (gone.length) out.push({ f: `${T.label}: убрано`, a: short(gone), b: '—', ...m }); if (fresh.length) out.push({ f: `${T.label}: добавлено`, a: '', b: short(fresh), ...m });
+    for (const [k, x] of b) {
+      const p = a.get(k); if (!p) continue; const by = new Map();
+      for (const [c, F] of cols) if (JSON.stringify(x[c] ?? null) !== JSON.stringify(p[c] ?? null)) { const g = by.get(F.mask || '') || by.set(F.mask || '', []).get(F.mask || ''); g.push(T.ui === 'tabel' && c === 'm' ? this._marks(p.m, x.m) : [`${F.label} ${this.show(F, p[c]) || 'пусто'}`, `${F.label} ${this.show(F, x[c]) || 'пусто'}`]); }
+      for (const [mask, g] of by) out.push({ f: name(x), a: g.map(v => v[0]).join(', '), b: g.map(v => v[1]).join(', '), ...(mask ? { m: mask } : {}) });
+    }
+    return out;
   }
+  _marks(a, b) { const x = String(a || '').split(','), y = String(b || '').split(','), d = Array.from({ length: Math.max(x.length, y.length) }, (_, i) => i).filter(i => (x[i] || '') !== (y[i] || '')), f = v => d.slice(0, 10).map(i => `${i + 1}: ${v[i] || 'пусто'}`).join(' · ') + (d.length > 10 ? '…' : ''); return [f(x), f(y)]; }
   diff(kind, o, prev) {
     const K = KINDS[kind], r = [];
     if (!prev) return r;
-    for (const [k, F] of [...Object.entries(K.fields), ...this.extra(kind).map(x => [x.key, x])]) if (JSON.stringify(o[k] ?? null) !== JSON.stringify(prev[k] ?? null)) r.push({ f: F.label, a: this.show(F, prev[k]), b: this.show(F, o[k]), ...(F.mask ? { m: F.mask } : {}) });
-    for (const [t, T] of Object.entries(K.tables)) if (JSON.stringify(o[t] || []) !== JSON.stringify(prev[t] || [])) r.push({ f: T.label, a: this._rows(T, prev[t]), b: this._rows(T, o[t]) });
-    return r.slice(0, 40);
+    for (const [k, F] of [...Object.entries(K.fields), ...this.extra(kind).map(x => [x.key, x])]) if (!F.hide && JSON.stringify(o[k] ?? null) !== JSON.stringify(prev[k] ?? null)) r.push({ f: F.label, a: this.show(F, prev[k]), b: this.show(F, o[k]), ...(F.mask ? { m: F.mask } : {}) });
+    for (const [t, T] of Object.entries(K.tables)) if (JSON.stringify(o[t] || []) !== JSON.stringify(prev[t] || [])) r.push(...this._rows(T, prev[t], o[t]));
+    return r.length > 60 ? [...r.slice(0, 60), { f: 'Ещё изменений', a: '', b: String(r.length - 60) }] : r;
   }
   _audit(kind, o, prev, action, opts) {
     // сообщения и файлы попадают в историю той записи, к которой относятся

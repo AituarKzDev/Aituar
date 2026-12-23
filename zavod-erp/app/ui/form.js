@@ -192,7 +192,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     const st = K.stateField && o[K.stateField] ? stateChip([kind, o[K.stateField]]) : null, subs = [['doc', K.type === 'doc' ? 'Документ' : 'Карточка']]; if (!isNew) { if (K.posts && sees(S.user, 'cost')) subs.push(['entries', 'Проводки']); if (K.type === 'doc') subs.push(['links', 'Цепочка']); subs.push(['talk', 'Обсуждение и файлы' + (P.talk?.n + P.talk?.f ? ` · ${P.talk.n + P.talk.f}` : '')], ['history', 'История']); }
     put(head, h('div.doc-title', K.type === 'doc' && !isNew ? mark(kind, o) : h('span.st', icon(K.icon)), h('h1', isNew ? K.one : full(o)), K.type === 'doc' && !isNew && !K.title && h('span.when', 'от ' + fdate(o.date)), isNew ? chip('Новый', 'info') : st, K.posts && !isNew && !o._del && chip(o.posted ? 'Проведён' : 'Не проведён', o.posted ? 'ok' : 'warn'), o._del && chip('Удалён', 'bad')), subs.length > 1 && h('nav.subs', { 'aria-label': 'Части карточки' }, subs.map(([v, l]) => h('button', { type: 'button', class: v === sub ? 'on' : '', 'aria-pressed': v === sub ? 'true' : 'false', onclick: () => { if (sub === 'talk' && v === 'talk') return; if (v === 'talk' && chat) chat.load(); sub = v; draw(); } }, l, v === 'talk' && P.talk?.un > 0 && h('i.un', { title: 'Есть новое' })))));
     actions(); put(side); if (sub === 'doc') doc(); else part();
-    put(host, h('div.page.form', head, bar, h('div.cols', body, side))); if (sub === 'doc') pan();
+    put(host, h('div.page.form', head, bar, h('div.cols', { class: K.broad ? 'broad' : '' }, body, side))); if (sub === 'doc') pan();
   }
   function doc() {
     const pre = [], post = []; for (const g of K.form) (g.after ? post : pre).push(group(g)); const own = extra();
@@ -230,7 +230,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
 
 export function historyList(rows, withDoc) {
   if (!rows.length) return h('p.none', 'Изменений пока не было');
-  return h('ol.hist', rows.map(x => h('li', h('div', h('b', ACTION[x.action] || x.action), withDoc && x.title && (x.kind ? h('a', { href: `#d-${x.kind}-${x.id}` }, x.title) : h('span', x.title)), h('small', fdt(x.at), ' · ', x.userName)), x.diff?.length ? h('ul', x.diff.slice(0, 40).map(d => h('li', h('span', d.f), d.a !== '' && d.a != null && h('s', String(d.a)), h('span.to', d.b === '' || d.b == null ? 'пусто' : String(d.b))))) : null)));
+  return h('ol.hist', rows.map(x => h('li', h('div', h('b', ACTION[x.action] || x.action), withDoc && x.title && (x.kind ? h('a', { href: `#d-${x.kind}-${x.id}` }, x.title) : h('span', x.title)), h('small', fdt(x.at), ' · ', x.userName)), x.diff?.length ? h('ul', x.diff.map(d => h('li', h('span', d.f), d.a !== '' && d.a != null && h('s', String(d.a)), h('span.to', d.b === '' || d.b == null ? 'пусто' : String(d.b))))) : null)));
 }
 export async function askLost() {
   const why = h('select.inp', LOST.map(([v, l]) => h('option', { value: v }, l))), text = h('textarea.inp', { rows: 2 });
