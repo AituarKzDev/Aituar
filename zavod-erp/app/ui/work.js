@@ -7,11 +7,11 @@ import { tiles, block, val, pallets } from './blocks.js';
 import { askLost } from './form.js';
 import { printForm } from './print.js';
 import { closeView } from './close.js';
-import { readText, pickFile } from './xlsx.js';
+import { readText, pickFile, saveText, saveTable } from './xlsx.js';
 import { SOURCES } from '../core/schema.js';
 import { calc, defaults, listPrice, isM3 } from '../core/rules.js';
 import { can, isBoss } from '../core/rights.js';
-import { today, addDays, weekStart, weekday, DAYS_SH, fday, fdate, fdt, fmt, money, short, qty, sum, r2, r3, phone, phoneKey, plural, count, clone } from '../core/util.js';
+import { today, addDays, monthOf, weekStart, weekday, DAYS_SH, fday, fdate, fdt, fmt, money, short, qty, sum, r2, r3, phone, phoneKey, plural, count, clone } from '../core/util.js';
 
 /** Общая рамка: заголовок, кнопки, загрузка, обновление при изменениях. */
 function frame(tab, title, sub, tools, load, paint) {
@@ -151,24 +151,27 @@ async function bank(tab) {
   const body = h('div.wp'), w = can(S.user, 'payin', 'p'); let d = null;
   const F = { partner: { t: 'r', ref: 'partner', label: 'Контрагент' }, order: { t: 'r', ref: 'order', label: 'Заказ' }, article: { t: 'r', ref: 'article', label: 'Статья' } };
   put(tab.el, h('div.page.wide', h('div.bar', h('h1', 'Выписка банка'), h('div.grow'), btn('Выбрать файл', file, { ic: 'upload', cls: 'main' })), body));
-  const intro = () => put(body, h('section.block', h('p', 'Скачайте в интернет-банке выписку в формате «1С» (обычно файл kl_to_1c.txt) и выберите его здесь. Программа узнает клиентов по БИН, найдёт номер заказа в назначении платежа и создаст поступления и платежи. Повторно те же платежи не загрузятся.'), S.mode === 'demo' && btn('Показать на примере', sample, { ic: 'spark' })));
+  const intro = () => put(body, h('section.block', h('p', 'Скачайте в интернет-банке выписку в формате «1С» (обычно файл kl_to_1c.txt) и выберите его здесь. Программа узнает клиентов по БИН, найдёт номер заказа в назначении платежа и создаст поступления и платежи. Списания закроют согласованные заявки из реестра платежей. Повторно те же платежи не загрузятся.'), S.mode === 'demo' && btn('Показать на примере', sample, { ic: 'spark' })));
   async function file() { const f = await pickFile('.txt,text/plain'); if (f) parse(readText(await f.arrayBuffer())); }
   async function sample() {
-    const { rows } = await call('list', { kind: 'order', where: { state: ['work'] }, limit: 4 }), t = today().split('-').reverse().join('.'), acc = (S.look.account || []).find(a => a.type === 'bank'), out = ['1CClientBankExchange', 'Кодировка=Windows', 'РасчСчет=' + (acc?.iik || 'KZ000')];
+    const { rows } = await call('list', { kind: 'order', where: { state: ['work'] }, limit: 4 }), t = today().split('-').reverse().join('.'), acc = (S.look.account || []).find(a => a.type === 'bank'), out = ['1CClientBankExchange', 'Кодировка=Windows', 'ДатаНачала=' + t, 'ДатаКонца=' + t, 'РасчСчет=' + (acc?.iik || 'KZ000')];
     const doc = (n, o) => out.push('СекцияДокумент=ПлатежноеПоручение', 'Номер=' + n, 'Дата=' + t, ...Object.entries(o).map(x => x.join('=')), 'КонецДокумента'); let n = 401;
     for (const o of rows.slice(0, 3)) { const p = await card('partner', o.partner); doc(n++, { 'Сумма': Math.round(o.pay / 2), 'ДатаПоступило': t, 'ПлательщикНаименование': p.full || p.name, 'ПлательщикБИН_ИИН': p.bin || '', 'ПлательщикИИК': 'KZ111', 'ПолучательИИК': acc?.iik || 'KZ000', 'НазначениеПлатежа': `Оплата по заказу ${o.no} за газоблок` }); }
-    doc(n++, { 'Сумма': 435000, 'ДатаПоступило': t, 'ПлательщикНаименование': 'ИП Новый Клиент', 'ПлательщикБИН_ИИН': '', 'ПлательщикИИК': 'KZ222', 'ПолучательИИК': acc?.iik || 'KZ000', 'НазначениеПлатежа': 'За стройматериалы' }); parse(out.join('\r\n'));
+    doc(n++, { 'Сумма': 435000, 'ДатаПоступило': t, 'ПлательщикНаименование': 'ИП Новый Клиент', 'ПлательщикБИН_ИИН': '', 'ПлательщикИИК': 'KZ222', 'ПолучательИИК': acc?.iik || 'KZ000', 'НазначениеПлатежа': 'За стройматериалы' });
+    // банк исполнил один согласованный платёж и списал комиссию
+    if (can(S.user, 'payout')) { const g = await work('payreg', { account: acc?.id }), x = g.rows.find(x => x.state === 'ok' && !x.lacks.length); if (x) { const { obj } = await call('get', { kind: 'payout', id: x.id }), p = await card('partner', obj.partner); doc(obj.doc || n++, { 'Сумма': x.sum, 'ДатаСписано': t, 'ПлательщикИИК': acc?.iik, 'ПолучательНаименование': p.full || p.name, 'ПолучательБИН_ИИН': p.bin || '', 'ПолучательИИК': p.iik || '', 'НазначениеПлатежа': obj.purpose, 'КодНазначенияПлатежа': obj.knp || '' }); } }
+    doc(n++, { 'Сумма': 1250, 'ДатаСписано': t, 'ПлательщикИИК': acc?.iik, 'ПолучательНаименование': acc?.bank || 'Банк', 'НазначениеПлатежа': 'Комиссия за перевод' }); parse(out.join('\r\n'));
   }
-  async function parse(text) { put(body, spinner()); try { d = await work('bankparse', { text }); for (const r of d.rows) { if (r.partner) S.names.set('partner:' + r.partner, r.partnerName); if (r.order) S.names.set('order:' + r.order, r.orderNo); r.create = !r.partner && !r.bad && !!r.name; } paint(); } catch (e) { put(body, empty(e.message, btn('Выбрать другой файл', file))); } }
+  async function parse(text) { put(body, spinner()); try { d = await work('bankparse', { text }); for (const r of d.rows) { if (r.partner) S.names.set('partner:' + r.partner, r.partnerName); if (r.order) S.names.set('order:' + r.order, r.orderNo); r.create = !r.partner && !r.bad && !r.move && !r.req && !!r.name && r.article !== 'ar-bankfee'; } paint(); } catch (e) { put(body, empty(e.message, btn('Выбрать другой файл', file))); } }
   function paint() {
     const acc = editor({ t: 'r', ref: 'account', label: 'Счёт', req: 1 }, { value: d.account, onchange: v => { d.account = v; } }), foot = h('div.sum-line'), on = () => d.rows.filter(r => r.take);
     const total = () => put(foot, h('span', 'К загрузке: ', h('b', count(on().length, 'платёж', 'платежа', 'платежей')), ` · приход ${money(sum(on().filter(r => r.dir === 'in'), r => r.sum))} · расход ${money(sum(on().filter(r => r.dir === 'out'), r => r.sum))}`), w && btn('Создать платежи', save, { cls: 'main', ic: 'posted', disabled: !on().length }));
     const line = r => { const pick = (k, extra) => editor(F[k], { small: true, value: r[k], onchange: v => { r[k] = v; if (k === 'partner') { r.create = !v && !!r.name; r.order = null; paint(); } }, filter: extra }).el; const c = h('input', { type: 'checkbox', checked: r.take, disabled: !!r.bad, 'aria-label': 'Загрузить платёж', onchange: () => { r.take = c.checked; total(); } });
-      return h('tr', { class: r.bad ? 'row-bad' : r.dup ? 'draft' : '' }, h('td.lead', c), h('td', { data: { l: 'Дата' } }, fdate(r.date), h('small', '№ ' + (r.no || '—'))), h('td.r', { data: { l: 'Сумма' }, class: r.dir === 'in' ? 't-ok' : '' }, (r.dir === 'in' ? '+' : '−') + money(r.sum, false)), h('td.key', { data: { l: 'Из выписки' } }, r.name || '—', h('small', r.purpose)), h('td', { data: { l: 'Контрагент' } }, pick('partner'), r.create && h('label.mini-check', h('input', { type: 'checkbox', checked: true, onchange: e => { r.create = e.target.checked; } }), 'создать нового')), h('td', { data: { l: 'Заказ' } }, r.dir === 'in' && r.partner ? pick('order', () => ({ partner: r.partner })) : ''), h('td', { data: { l: 'Статья' } }, pick('article')), h('td', { data: { l: '' } }, r.bad ? chip(r.bad, 'bad') : r.dup ? chip('уже загружен', 'mute') : !r.partner ? chip('новый', 'warn') : chip('узнан', 'ok'))); };
+      return h('tr', { class: r.bad ? 'row-bad' : r.dup ? 'draft' : '' }, h('td.lead', c), h('td', { data: { l: 'Дата' } }, fdate(r.date), h('small', '№ ' + (r.no || '—'))), h('td.r', { data: { l: 'Сумма' }, class: r.dir === 'in' ? 't-ok' : '' }, (r.dir === 'in' ? '+' : '−') + money(r.sum, false)), h('td.key', { data: { l: 'Из выписки' } }, r.name || '—', h('small', r.purpose)), r.move ? h('td', { colspan: 3, data: { l: 'Перевод' } }, r.move.name) : r.req ? h('td', { colspan: 3, data: { l: 'Заявка' } }, h('a', { href: '#d-payout-' + r.req }, 'Закроет заявку ' + r.reqNo), h('small', h('button.link', { type: 'button', onclick: () => { r.req = null; r.create = !r.partner && !!r.name; paint(); } }, 'это другой платёж'))) : [h('td', { data: { l: 'Контрагент' } }, pick('partner'), r.create && h('label.mini-check', h('input', { type: 'checkbox', checked: true, onchange: e => { r.create = e.target.checked; } }), 'создать нового')), h('td', { data: { l: 'Заказ' } }, r.dir === 'in' && r.partner ? pick('order', () => ({ partner: r.partner })) : ''), h('td', { data: { l: 'Статья' } }, pick('article'))], h('td', { data: { l: '' } }, r.bad ? chip(r.bad, 'bad') : r.dup ? chip('уже загружен', 'mute') : r.move ? chip('между счетами', 'info') : r.req ? chip('по заявке', 'ok') : !r.partner ? r.create ? chip('новый', 'warn') : chip('без контрагента', 'mute') : chip('узнан', 'ok'))); };
     put(body, h('div.fields', h('div.fld', h('span.lbl', 'Счёт, по которому пришла выписка'), acc.el), h('div.fld.ro', h('span.lbl', 'Период'), h('output', d.from ? `${fdate(d.from)} — ${fdate(d.to)}` : '—')), h('div.fld.ro', h('span.lbl', 'В файле'), h('output', count(d.stats.all, 'платёж', 'платежа', 'платежей') + (d.stats.dup ? `, уже загружены ${d.stats.dup}` : '')))), h('div.scroll', h('table.grid.edit.bank-t', h('thead', h('tr', h('th.lead'), ['Дата', 'Сумма, ₸', 'Из выписки', 'Контрагент', 'Заказ', 'Статья', ''].map((x, i) => h('th', { class: i === 1 ? 'r' : '' }, x)))), h('tbody', d.rows.map(line)))), foot); total();
   }
   async function save() {
-    try { const r = await call('work', { name: 'bankimport', account: d.account, rows: d.rows.filter(x => x.take) }, newKey()); toast(`Создано платежей: ${r.made}`); if (r.errors.length) { for (const e of r.errors) { const x = d.rows.find(y => y.n === e.n); if (x) x.bad = e.msg; } d.rows = d.rows.filter(x => !x.take || x.bad); paint(); toast(`Не загружены: ${r.errors.length}. Причины — в последней колонке.`, 'bad'); } else { d = null; intro(); open({ list: 'payin' }); } } catch (e) { oops(e); }
+    try { const r = await call('work', { name: 'bankimport', account: d.account, rows: d.rows.filter(x => x.take), fmt: d.fmt }, newKey()); toast(r.closed ? `Загружено платежей: ${r.made}, закрыто заявок: ${r.closed}` : `Загружено платежей: ${r.made}`); if (r.errors.length) { for (const e of r.errors) { const x = d.rows.find(y => y.n === e.n); if (x) x.bad = e.msg; } d.rows = d.rows.filter(x => !x.take || x.bad); paint(); toast(`Не загружены: ${r.errors.length}. Причины — в последней колонке.`, 'bad'); } else { d = null; intro(); open({ list: 'payin' }); } } catch (e) { oops(e); }
   }
   intro();
 }
@@ -205,5 +208,52 @@ async function sale(tab) {
   reset(); put(tab.el, h('div.page.wide', h('div.bar', h('div', h('h1', 'Быстрая продажа'), h('p.hint', 'Клиент приехал сам: заказ, оплата и отгрузка оформятся одной кнопкой'))), h('div.sale', goods, cart))); re(); paint(); await load(); tab.refresh = () => { load().catch(() => {}); };
 }
 
-const VIEWS = { funnel, ship, plan, supply, bank, sale, close: closeView };
+// ————— реестр платежей —————
+async function pays(tab) {
+  let account = tab.opts?.account || null, off = new Set(), D = null; const tools = h('div.row'), CP = can(S.user, 'payout', 'p');
+  put(tools, can(S.user, 'payout', 'w') && btn('Новая заявка', () => create('payout'), { ic: 'plus' }), can(S.user, 'payin', 'p') && btn('Загрузить выписку', () => go('w-bank'), { ic: 'upload' }));
+  const run = frame(tab, 'Реестр платежей', 'Согласовать, собрать файл для банка, отметить оплату', tools, () => work('payreg', { account }), d => {
+    D = d; account = d.account; if (!d.accounts.length) return empty('Сначала заведите счёт или кассу', btn('Создать счёт', () => create('account'), { cls: 'main' }));
+    const req = d.rows.filter(x => x.state === 'req'), ok = d.rows.filter(x => x.state === 'ok'), can1 = x => x.state === 'req' ? d.boss : d.pay, on = list => list.filter(x => can1(x) && !off.has(x.id));
+    const foot = h('div.sum-line'), T = h('div');
+    const paint = () => {
+      const o = on(ok), good = o.filter(x => !x.lacks.length), bad = o.filter(x => x.lacks.length && !x.list), S1 = sum(o, x => x.sum), left = r2(d.bal - S1);
+      put(T, tiles([{ label: d.bank ? 'Сейчас на счёте' : 'Сейчас в кассе', v: d.bal, t: 'm' }, { label: 'Выбрано к оплате', v: S1, t: 'm', sub: count(o.length, 'платёж', 'платежа', 'платежей') }, { label: 'Останется', v: left, t: 'm', tone: left < 0 ? 'bad' : null, sub: left < 0 ? 'денег не хватает' : '' }, { label: 'Ждут согласования', v: sum(req, x => x.sum), t: 'm', sub: req.length ? count(req.length, 'заявка', 'заявки', 'заявок') : 'заявок нет', tone: req.length ? 'warn' : null }]));
+      put(foot, h('span', 'Отмечено: ', h('b', count(o.length, 'платёж', 'платежа', 'платежей')), ` на ${money(S1)}`, bad.length > 0 && h('small.t-warn', ` · не хватает реквизитов: ${bad.length}`)), h('div.row', d.bank && btn('Файл для банка', () => file(o), { ic: 'download', cls: 'main', disabled: !good.length }), btn('Отметить оплаченными', () => done(o), { ic: 'ok', cls: d.bank ? '' : 'main', disabled: !o.length })));
+    };
+    const line = x => { const c = h('input', { type: 'checkbox', checked: !off.has(x.id), 'aria-label': `Выбрать платёж ${x.no}`, onclick: e => e.stopPropagation(), onchange: () => { c.checked ? off.delete(x.id) : off.add(x.id); paint(); if (x.state === 'req') head2(); } });
+      return h('tr.go', { class: x.late ? 'row-warn' : '', onclick: () => open({ kind: 'payout', id: x.id }) }, h('td.lead', { onclick: e => e.stopPropagation() }, can1(x) && c), h('td', { data: { l: 'Оплатить до' }, class: x.late ? 't-bad' : '' }, fdate(x.due), h('small', x.no)), h('td.key', { data: { l: 'Кому' } }, x.name, x.sub && h('small', x.sub)), h('td', { data: { l: 'За что' } }, x.purpose || x.article, h('small', [x.article, x.knp && 'КНП ' + x.knp, x.who && 'просит ' + x.who].filter(Boolean).join(' · '))), h('td.r', { data: { l: 'Сумма, ₸' } }, h('b', money(x.sum, false))),
+        h('td', { data: { l: '' } }, x.list && d.bank ? h('button.link', { type: 'button', onclick: e => { e.stopPropagation(); list(x); } }, 'Список в Excel') : x.sent ? chip('в файле ' + fdt(x.sent).slice(0, 5) + (x.doc ? ' · № ' + x.doc : ''), 'info') : x.lacks.length ? h('small.t-warn', x.lacks.join(', ')) : d.bank && x.state === 'ok' ? chip('готов', 'ok') : '')); };
+    const table = list => h('div.scroll', h('table.grid.pays-t', h('thead', h('tr', h('th.lead'), ['Оплатить до', 'Кому', 'За что', 'Сумма, ₸', ''].map((x, i) => h('th', { class: i === 3 ? 'r' : '' }, x)))), h('tbody', list.map(line))));
+    const h2 = h('header'), head2 = () => { const o = on(req); put(h2, h('h3', 'Ждут согласования'), d.boss && btn(o.length === req.length ? 'Согласовать все' : `Согласовать: ${o.length}`, () => approve(o), { cls: 'main small', ic: 'ok', disabled: !o.length })); };
+    head2(); paint();
+    const ask1 = () => req.length > 0 && h('section.block', h2, !d.boss && h('p.hint', 'Согласует директор. Уведомление ему уже пришло.'), table(req)), pay1 = () => h('section.block', h('h3', 'Согласованы, можно платить'), ok.length ? [table(ok), CP && foot] : h('p.none', 'Согласованных платежей по этому счёту нет'));
+    return [d.accounts.length > 1 && h('div.pills', d.accounts.map(a => pill(a.name + (a.n ? ` · ${a.n}` : ''), a.id === d.account, () => { account = a.id; off = new Set(); run(); }))), T,
+      ...(d.boss ? [ask1(), pay1()] : [pay1(), ask1()]),
+      d.bank && CP && h('details.more', h('summary', 'Как отправить файл в банк'), h('ol', h('li', 'Отметьте платежи и нажмите «Файл для банка». Каждой платёжке программа даст номер.'), h('li', 'В интернет-банке найдите загрузку платёжных поручений из 1С и выберите этот файл. Подпишите платежи там же.'), h('li', 'Когда банк их исполнит, загрузите выписку. Заявки закроются сами, второй раз ничего вносить не нужно.')), h('p.hint', d.learned ? `Названия полей в файле — такие же, как в выписке этого банка (загружали ${fdate(d.learned)}).` : 'Выписку этого банка сюда ещё не загружали, поэтому названия полей в файле — привычные для 1С. У каждого банка они свои: сначала загрузите одну выписку, и программа запомнит, как принято у вашего. Первый файл проверьте на одном небольшом платеже.'), !d.iik && h('p.t-warn', 'Проверьте ИИК в карточке счёта: без верного номера файл не собрать.'))];
+  });
+  const again = async f => { try { await f(); } catch (e) { oops(e); } await run('live'); };
+  const approve = o => again(async () => { const r = await call('work', { name: 'payapprove', ids: o.map(x => x.id) }, newKey()); toast(`Согласовано платежей: ${r.n} на ${money(r.sum)}`); });
+  async function file(o) {
+    const good = o.filter(x => !x.lacks.length), rest = o.filter(x => x.lacks.length), sent = good.filter(x => x.sent);
+    if ((rest.length || sent.length) && !(await ask('Собрать файл?', [`В файл попадут платежи: ${good.length} на ${money(sum(good, x => x.sum))}.`, rest.length ? `Не попадут: ${rest.map(x => x.name).slice(0, 4).join(', ')}${rest.length > 4 ? ` и ещё ${rest.length - 4}` : ''} — не хватает реквизитов или нужен список сотрудников.` : '', sent.length ? `Уже были в файле раньше: ${sent.length}. Проверьте, что банк их ещё не исполнил.` : ''].filter(Boolean).join(' '), 'Собрать'))) return;
+    await again(async () => { const r = await call('work', { name: 'bankfile', account, ids: good.map(x => x.id) }, newKey()); await saveText(r.name, r.text); toast(`В файле платежей: ${r.n} на ${money(r.sum)}. Загрузите его в интернет-банк.`, 'ok', { ms: 8000 }); });
+  }
+  async function done(o) {
+    const day = h('input.inp', { type: 'date', value: today(), max: today() }), date = await dialog({ title: 'Банк исполнил платежи?', body: [h('p', `${count(o.length, 'Платёж', 'Платежа', 'Платежей')} на ${money(sum(o, x => x.sum))}. Если будете загружать выписку банка, отмечать не нужно: она закроет заявки сама.`), field('Дата оплаты', day)], buttons: [{ label: 'Отмена' }, { label: 'Да, оплачены', main: true, run: () => day.value || undefined }] }); if (!date) return;
+    await again(async () => { const r = await call('work', { name: 'paydone', account, ids: o.map(x => x.id), date }, newKey()); toast(`Проведено платежей: ${r.n} на ${money(r.sum)}`); for (const x of r.errors.slice(0, 3)) toast(`${x.no}: ${x.msg}`, 'bad', { ms: 9000 }); });
+  }
+  /** Список сотрудников к платежу: зарплата или взносы. Банк принимает его отдельно от платёжки. */
+  async function list(x) {
+    try {
+      const { obj: o } = await call('get', { kind: 'payout', id: x.id }), pay = !!o.staff?.length, doc = pay ? null : (await call('get', { kind: 'salary', id: o.salary })).obj, L = pay ? o.staff.map(l => [l.employee, l.sum]) : doc.lines.map(l => [l.employee, l[o.tax]]).filter(l => l[1] > 0);
+      const rows = [pay ? ['№', 'Сотрудник', 'ИИН', 'Счёт (ИИК)', 'Сумма, ₸'] : ['№', 'Сотрудник', 'ИИН', 'Дата рождения', 'За месяц', 'Сумма, ₸']]; let n = 0; const miss = [];
+      for (const [id, v] of L) { const e = await card('employee', id) || {}; if (!e.iin || pay && !e.iik) miss.push(e.name); rows.push([++n, e.name || '', e.iin || '', ...(pay ? [e.iik || ''] : [e.born ? fdate(e.born) : '', monthOf(doc.date).split('-').reverse().join('.')]), v]); }
+      await saveTable(`Список к платежу ${o.no}`, rows); if (miss.length) toast(`Заполните ИИН${pay ? ' и ИИК' : ''} в карточках: ${miss.slice(0, 4).join(', ')}${miss.length > 4 ? ` и ещё ${miss.length - 4}` : ''}`, 'info', { ms: 9000 });
+    } catch (e) { oops(e); }
+  }
+  tab.reopen = o => { if (o.account) { account = o.account; run(); } }; await run();
+}
+
+const VIEWS = { funnel, ship, plan, supply, bank, pays, sale, close: closeView };
 export const workView = tab => VIEWS[tab.name] ? VIEWS[tab.name](tab) : put(tab.el, empty('Такой страницы нет'));

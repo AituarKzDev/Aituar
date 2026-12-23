@@ -12,6 +12,8 @@ const INDEXED = new Set([...DOCS, 'partner', 'contract', 'employee', 'equipment'
 const SYS = ['id', 'rev', '_at', '_by', '_upd', '_updBy', '_del', 'posted'];
 const LEDGER_CATS = new Set(['item', 'recipe', 'asset', 'account', 'article', 'employee', 'org', 'contract', 'partner']);
 
+/** Платят больше или не тому, чем согласовали. */
+const payChanged = (o, p) => o.sum > p.sum + 0.009 || ['partner', 'employee', 'article'].some(f => (o[f] || null) !== (p[f] || null)) || JSON.stringify((o.staff || []).map(x => [x.employee, x.sum])) !== JSON.stringify((p.staff || []).map(x => [x.employee, x.sum]));
 export class Engine {
   constructor(store = null) {
     this.store = store;
@@ -175,7 +177,7 @@ export class Engine {
     o._upd = trusted && raw._at ? raw._at : nowISO(); o._updBy = user?.id || (trusted && raw._by) || null;
     if (K.posts) o.posted = opts.post ?? (trusted ? !!raw.posted : prev?.posted) ?? false;
     calc(kind, o, this);
-    this._server(kind, o, prev);
+    this._server(kind, o, prev, opts);
     if (!trusted) this._check(kind, o, prev, opts);
     if (K.type === 'doc' && !o.no) o.no = this.nextNo(kind);
     if (K.postState) {
@@ -330,7 +332,13 @@ export class Engine {
   }
 
   // ————— серверные дополнения при записи —————
-  _server(kind, o, prev) {
+  _server(kind, o, prev, opts = {}) {
+    if (kind === 'payout' && !opts.trusted) {
+      // согласовали одно, а платят другое: такой платёж снова ждёт согласования
+      const more = prev && payChanged(o, prev), boss = isBoss(opts.user);
+      if (prev?.sent && !o.posted && (more || ['sum', 'account', 'purpose', 'knp', 'kbk', 'doc'].some(f => (o[f] ?? null) !== (prev[f] ?? null)))) o.sent = null;
+      if (!o.posted && o.state === 'ok' && more && !boss) o.state = 'req'; if (!prev && boss && o.state === 'req') o.state = 'ok';
+    }
     if (kind === 'batch' || kind === 'output') for (const x of o.lines) {
       const p = prev?.lines?.find(l => l.item === x.item && l.cost != null);
       if (p) x.cost = p.cost;
@@ -504,8 +512,10 @@ const CHECK = {
     for (const x of o.lines) if (x.order && eng.get('order', x.order)?.partner !== o.partner) fail('В таблице заказ другого клиента');
     if (o.order && eng.get('order', o.order)?.partner !== o.partner) fail('Заказ принадлежит другому клиенту');
   },
-  payout(o, prev, eng) {
+  payout(o, prev, eng, opts) {
     if (!(o.sum > 0)) fail('Укажите сумму', { code: 'fields', fields: { sum: 'Сумма' } });
+    if (o.knp && !/^\d{3}$/.test(o.knp)) fail('КНП — это три цифры', { code: 'fields', fields: { knp: 'Три цифры' } });
+    if (o.posted && !prev?.posted && eng.org?.payMin > 0 && o.sum >= eng.org.payMin && !opts?.fact && !isBoss(opts?.user) && !(prev?.state === 'ok' && !payChanged(o, prev))) fail(`Платежи от ${money(eng.org.payMin)} проводят после согласования директором. ${prev ? 'Этот ещё не согласован.' : 'Запишите заявку — директору придёт уведомление.'}`, { code: 'rights' });
     const a = eng.get('article', o.article)?.acc;
     if (a === '3310' && !o.partner) fail('Укажите поставщика', { code: 'fields', fields: { partner: 'Кому?' } });
     if (a === '1250' && !o.employee) fail('Укажите, кому выдаём деньги под отчёт', { code: 'fields', fields: { employee: 'Кому?' } });

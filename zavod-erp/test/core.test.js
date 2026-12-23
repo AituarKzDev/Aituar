@@ -8,7 +8,7 @@ import { REPORTS } from '../app/core/reports.js';
 import { ROLES } from '../app/core/rights.js';
 import { KINDS } from '../app/core/schema.js';
 import { setToday, addDays, r2, sum, binOk, parseDate } from '../app/core/util.js';
-import { parseBank } from '../app/core/work.js';
+import { parseBank } from '../app/core/bankfile.js';
 import { T, BINS, plant, fill, balanced } from './plant.js';
 
 test('полный круг: сырьё → заливка → выпуск → отгрузка → оплата → отчёты', () => {

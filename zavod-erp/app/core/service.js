@@ -1,6 +1,6 @@
 // Единая точка входа: всё, что умеет программа, с проверкой прав.
 // Сервер вызывает эти функции по сети, демо — прямо в браузере.
-import { today, nowISO, addDays, r2, r3, fail, clone, cmp, norm, digits, fdate, fdt, money, qty, fmt, sum, phoneKey, monthEnd, monthOf, monthDays, fmonth, cap, uid } from './util.js';
+import { today, nowISO, addDays, r2, r3, fail, clone, cmp, norm, digits, fdate, fdt, money, qty, fmt, sum, phoneKey, monthEnd, monthOf, monthDays, fmonth, cap, uid, iikOk } from './util.js';
 import { KINDS, DOCS, CATS, LOOKUPS, ACC, CLAIMS, SHIFTS, titleOf, docTitle, optLabel, itemAcc } from './schema.js';
 import { calc, defaults, vatOn, listPrice, needFor, isM3, palletsFor } from './rules.js';
 import { can, sees, closed, canReport, isBoss, ROLES } from './rights.js';
@@ -16,6 +16,7 @@ import { merge, MERGE, dupeCards } from './merge.js';
 import { dupGroups } from './check.js';
 import { lotBook, lotsFor, lotName } from './lots.js';
 import { claimCost, claimOpen } from './reports-ops.js';
+import { KNP, lacks, cleanIik } from './bankfile.js';
 
 const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 const need = (user, kind, op = 'r') => { if (!has(KINDS, kind)) fail('Неизвестный вид данных'); if (!can(user, kind, op)) fail(op === 'r' ? 'Нет доступа к этому разделу' : 'Недостаточно прав. Обратитесь к администратору.', { code: 'rights' }); };
@@ -85,7 +86,7 @@ export class Service {
       const d = defaults(kind, eng, user), K = KINDS[kind], c = clone(src);
       for (const k of ['id', 'rev', '_at', '_by', '_upd', '_updBy', '_del', 'posted', 'no', 'allow', 'allowBy', 'deal', 'log']) delete c[k];
       if (K.type === 'cat' && c.name) c.name += ' (копия)';
-      if (kind === 'user') c.login = '';
+      if (kind === 'user') c.login = ''; if (kind === 'payin' || kind === 'payout') c.doc = null;
       if (K.stateField) c[K.stateField] = d[K.stateField];
       for (const [k, F] of Object.entries(K.fields)) if (F.t === 'd' && d[k]) c[k] = d[k]; else if (F.t === 'dt') c[k] = null;
       for (const t of ['lines']) if (['batch', 'output'].includes(kind)) for (const x of c[t]) delete x.cost;
@@ -93,6 +94,7 @@ export class Service {
     } else if (base) {
       need(user, base.kind); const b = eng.get(base.kind, base.id); if (!b) fail('Основание не найдено');
       const f = FROM[base.kind + '>' + kind]; if (f) f(o, b, eng, this); else if (KINDS[kind].fields[base.kind]) o[base.kind] = b.id;
+      if (kind === 'payout') payHints(o, eng);
     }
     if (preset) { for (const [k, v] of Object.entries(preset)) if (KINDS[kind].fields[k] || KINDS[kind].tables[k]) o[k] = clone(v); if (preset.partner) REFILL[kind]?.partner?.(o, eng, this); if (preset.order) REFILL[kind]?.order?.(o, eng, this); }
     return calc(kind, o, eng);
@@ -170,7 +172,7 @@ const FROM = {
   'contract>purchase'(o, b) { Object.assign(o, { partner: b.partner, contract: b.id }); },
   'purchase>receipt'(o, b, eng) { REFILL.receipt.purchase(Object.assign(o, { purchase: b.id }), eng); },
   'purchase>payout'(o, b) { Object.assign(o, { partner: b.partner, contract: b.contract, sum: b.total, purpose: `Предоплата по заказу ${b.no} от ${fdate(b.date)}` }); },
-  'receipt>payout'(o, b) { Object.assign(o, { partner: b.partner, contract: b.contract, sum: b.total, due: b.due, purpose: `Оплата по документу ${b.inv || b.no} от ${fdate(b.date)}` }); },
+  'receipt>payout'(o, b) { Object.assign(o, { partner: b.partner, contract: b.contract, sum: b.total, due: b.due, purpose: `Оплата по документу ${b.inv || b.no} от ${fdate(b.date)}${b.vatSum ? `, в т. ч. НДС ${fmt(b.vat)} % ${fmt(b.vatSum, 2, 2)} тг` : ''}` }); },
   'plan>batch'(o, b, eng) { const done = new Map(); for (const x of eng.linked('plan', b.id, 'batch')) for (const l of x.lines) done.set(l.item, (done.get(l.item) || 0) + l.mas); Object.assign(o, { plan: b.id, date: b.date > today() ? today() : b.date, lines: b.lines.map(l => { const d = Math.min(l.mas, done.get(l.item) || 0); done.set(l.item, (done.get(l.item) || 0) - d); return { item: l.item, mas: l.mas - d }; }).filter(l => l.mas > 0) }); },
   'batch>load'(o, b, eng) { o.batch = b.id; REFILL.load.batch(o, eng); },
   'batch>output'(o, b, eng) { o.shift = b.shift; o.lines = outLines(b, eng); },
@@ -199,6 +201,14 @@ const FROM = {
 
 // ————— подстановка связанных данных при выборе в форме —————
 const pt = (o, eng) => eng.get('partner', o.partner);
+/** Код назначения, КБК и получателя налога берём из прошлого такого же платежа: вводить их каждый раз не нужно. */
+function payHints(o, eng) {
+  const acc = eng.get('article', o.article)?.acc, state = ['3110', '3130', '3190'].includes(acc), tax = acc === '3190' ? o.tax || null : null;
+  const prev = eng.list('payout', x => x.id !== o.id && x.state !== 'no' && (state ? x.article === o.article && (x.tax || null) === tax : !!o.partner && x.partner === o.partner)).sort((a, b) => cmp(b.date, a.date) || cmp(b._at, a._at));
+  if (state && !o.partner) o.partner = prev.find(x => x.partner)?.partner || null;
+  o.knp = prev.find(x => x.knp)?.knp || (acc === '3350' ? KNP.salary : state ? KNP[tax] || (acc === '3190' ? null : KNP.budget) : o.partner && eng.linked('partner', o.partner, 'receipt').some(x => x.lines?.length) ? KNP.goods : null);
+  o.kbk = state ? prev.find(x => x.kbk)?.kbk || null : null;
+}
 const REFILL = {
   deal: { partner(o, eng) { const p = pt(o, eng); if (!p) return; o.phone ||= p.phone; o.contact ||= p.contacts?.[0]?.name || null; if (p.manager) o.manager = p.manager; } },
   order: {
@@ -233,9 +243,9 @@ const REFILL = {
   purchase: { partner(o, eng) { partnerTerms(o, eng, 'buy'); } },
   payin: { partner(o, eng) { if (eng.get('order', o.order)?.partner !== o.partner) o.order = null; partnerTerms(o, eng); }, order(o, eng) { const b = eng.get('order', o.order); if (b) { o.partner = b.partner; o.contract = b.contract; } } },
   payout: {
-    partner(o, eng) { const p = pt(o, eng); if (p && eng.get('article', o.article)?.acc === '3350') o.article = eng.article('3310'); partnerTerms(o, eng, 'buy'); },
+    partner(o, eng) { const p = pt(o, eng); if (p && eng.get('article', o.article)?.acc === '3350') o.article = eng.article('3310'); partnerTerms(o, eng, 'buy'); payHints(o, eng); }, tax(o, eng) { payHints(o, eng); },
     employee(o, eng) { if (o.employee) { if (eng.get('article', o.article)?.acc !== '1250') o.article = eng.article('3350') || o.article; o.partner = null; o.contract = null; } },
-    article(o, eng) { if (eng.get('article', o.article)?.acc === '1250') { o.partner = null; o.contract = null; o.purpose ||= 'Под отчёт'; } },
+    article(o, eng) { if (eng.get('article', o.article)?.acc === '1250') { o.partner = null; o.contract = null; o.purpose ||= 'Под отчёт'; } payHints(o, eng); },
   },
   offset: { partner(o, eng) { partnerTerms(o, eng); } },
   output: { load(o, eng) { const b = eng.get('load', o.load); if (b) o.lines = outLines(b, eng); } },
@@ -356,7 +366,7 @@ const ACT = {
     /** Отдельный платёж на каждый налог: у них разные получатели и коды. Уже созданные не дублируем. */
     paytax(o, a, eng, user) {
       if (!o.posted) fail('Сначала проведите начисление'); const article = eng.article('3190'); if (!article) fail('Заведите статью движения денег «Налоги и отчисления с зарплаты»'); let n = 0;
-      eng.atomic(() => { for (const { k, left } of taxesOf(o, eng)) if (left >= 1) { eng.save('payout', { date: today(), due: taxTill(o.date), article, account: eng.org?.acc || null, tax: k === 'flat' ? null : k, sum: left, salary: o.id, who: user.id, purpose: `${k === 'flat' ? 'Налоги и отчисления с зарплаты' : taxName(k)} за ${fmonth(o.date)}` }, { user }); n++; } });
+      eng.atomic(() => { for (const { k, left } of taxesOf(o, eng)) if (left >= 1) { const x = { date: today(), due: taxTill(o.date), article, account: eng.org?.acc || null, tax: k === 'flat' ? null : k, sum: left, salary: o.id, who: user.id, purpose: `${k === 'flat' ? 'Налоги и отчисления с зарплаты' : taxName(k)} за ${fmonth(o.date)}` }; payHints(x, eng); eng.save('payout', x, { user }); n++; } });
       if (!n) fail('Платежи по всем налогам этой ведомости уже созданы'); return o;
     },
   },
@@ -570,6 +580,7 @@ const API = {
     const extraWarn = [];
     const o = this.eng.save(kind, obj, { user, post, rev, force }); EVENTS[kind]?.(this.eng, o, prev, user);
     if (kind === 'partner' && o.bin && !this.host.binOk?.(o.bin)) extraWarn.push('Контрольный разряд БИН не сходится — проверьте цифры');
+    if (o.iik && o.iik !== prev?.iik && !iikOk(o.iik)) extraWarn.push('В номере счёта (ИИК) ошибка: должно быть KZ и 18 знаков, и контрольные цифры не сходятся. Проверьте.');
     return this.pack(kind, o, user, { warn: extraWarn });
   },
   post({ kind, id, force }, user) { need(user, kind, 'p'); return this.pack(kind, this.eng.post(kind, id, { user, force }), user); },
@@ -632,8 +643,8 @@ const API = {
   },
   notdupes({ ids }, user) { need(user, 'partner', 'w'); for (const id of [].concat(ids || []).slice(0, 50)) if (!this.eng._need('partner', id).uniq) this.eng.patch('partner', id, { uniq: true }, { user }); return { ok: true }; },
   work({ name, ...p }, user) {
-    const map = { funnel: 'deal', plan: 'plan', ship: 'shipment', supply: 'purchase', autoplan: 'plan', applyplan: 'plan', bankparse: 'payin', bankimport: 'payin', orderneeds: 'purchase', sale: 'order', close: 'opening', lockmonth: 'opening' };
-    if (!has(map, name)) fail('Нет такого рабочего места'); const W = map[name]; need(user, W, ['applyplan', 'orderneeds', 'sale'].includes(name) ? 'w' : ['bankimport', 'close', 'lockmonth'].includes(name) ? 'p' : 'r');
+    const map = { funnel: 'deal', plan: 'plan', ship: 'shipment', supply: 'purchase', autoplan: 'plan', applyplan: 'plan', bankparse: 'payin', bankimport: 'payin', payreg: 'payout', payapprove: 'payout', bankfile: 'payout', paydone: 'payout', orderneeds: 'purchase', sale: 'order', close: 'opening', lockmonth: 'opening' };
+    if (!has(map, name)) fail('Нет такого рабочего места'); const W = map[name]; need(user, W, ['applyplan', 'orderneeds', 'sale'].includes(name) ? 'w' : ['bankimport', 'bankfile', 'paydone', 'close', 'lockmonth'].includes(name) ? 'p' : 'r');
     return this.work[name](p, user);
   },
   /** Свои поля в карточках: завод добавляет их сам, без программиста. */

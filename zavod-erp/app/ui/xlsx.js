@@ -1,7 +1,7 @@
 // Excel без чужих библиотек: читает .xlsx и .csv, пишет .xlsx. Файл .xlsx — это zip с таблицами в XML.
 import { S } from './api.js';
 import { toast } from './dom.js';
-import { esc, today } from '../core/util.js';
+import { esc, today, to1251 } from '../core/util.js';
 
 // ————— сохранить файл —————
 export async function download(name, blob) {
@@ -52,6 +52,8 @@ export async function makeXlsx(sheets) {
   });
   return zip(files);
 }
+/** Текстовый файл в кодировке windows-1251 — её ждут банки. */
+export async function saveText(name, text) { await download(name, new Blob([to1251(text)], { type: 'text/plain;charset=windows-1251' })); }
 export async function saveTable(name, rows) { await download(`${name.replace(/[\\/:*?"<>|]/g, ' ')} ${today()}.xlsx`, await makeXlsx([{ name, rows }])); }
 
 // ————— прочитать файл —————

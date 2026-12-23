@@ -1,13 +1,16 @@
 // Рабочие места: главная, воронка, план производства, отгрузка, снабжение, банк.
-import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, plural, monthOf, monthStart, monthEnd, addMonths, fmonth, digits, orgKey, parseNum, parseDate } from './util.js';
+import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, plural, monthOf, monthStart, monthEnd, addMonths, fmonth, digits, orgKey, parseNum, parseDate, count, iikOk } from './util.js';
 import { STAGES, KINDS, optLabel } from './schema.js';
 import { needFor } from './rules.js';
-import { can, sees, canReport, isBoss } from './rights.js';
+import { can, sees, closed, canReport, isBoss } from './rights.js';
 import { remaining, nextService } from './service.js';
 import { closeSteps, lockMonth } from './close.js';
 import { runChecks } from './check.js';
 import { claimOpen, heldAdvances } from './reports-ops.js';
 import { planM3 } from './budget.js';
+import { parseBank, learn, read, cleanIik, payee, lacks, needList, bankText, NAMES } from './bankfile.js';
+import { taxName } from './pay.js';
+import { tell } from './talk.js';
 
 /** Для подписей на главной тиыны не нужны. */
 const about = x => money(Math.round(x));
@@ -83,8 +86,8 @@ export class Work {
     }
     if (can(user, 'payout')) {
       const req = e.list('payout', p => p.state === 'req'), ok = e.list('payout', p => p.state === 'ok' && !p.posted);
-      if (isBoss(user) && req.length) add('warn', `Согласовать платежи: ${req.length}`, about(sum(req, p => p.sum)), { list: 'payout', where: { state: ['req'] } });
-      if (can(user, 'payout', 'p') && ok.length) add('warn', `Оплатить согласованные платежи: ${ok.length}`, about(sum(ok, p => p.sum)), { list: 'payout', where: { state: ['ok'] } });
+      if (isBoss(user) && req.length) add('warn', `Согласовать платежи: ${req.length}`, about(sum(req, p => p.sum)), { work: 'pays' });
+      if (can(user, 'payout', 'p') && ok.length) add('warn', `Оплатить согласованные платежи: ${ok.length}`, about(sum(ok, p => p.sum)), { work: 'pays' });
     }
     if (canReport(user, 'check') && sees(user, 'cost')) {
       const bad = runChecks(e).filter(c => c.level === 'bad' && c.rows.length);
@@ -278,56 +281,101 @@ export class Work {
 
   // ————— банк: разбор выписки и создание платежей —————
   bankparse({ text } = {}) {
-    const e = this.eng, { head, docs } = parseBank(text);
+    const e = this.eng, file = parseBank(text), { head, docs } = file;
     if (!docs.length) fail('В файле не нашлось платежей. Нужна выписка в формате «1С» (текстовый файл, начинается со слов 1CClientBankExchange).');
-    const iik = s => String(s || '').replace(/\s/g, '').toUpperCase(), accounts = e.list('account', a => a.type !== 'cash');
+    const iik = cleanIik, accounts = e.list('account', a => a.type !== 'cash');
     const own = new Set([...(head.accounts || []).map(iik), ...accounts.map(a => iik(a.iik))].filter(Boolean)), ownBin = digits(e.org?.bin);
     const byBin = new Map(), byName = new Map();
     for (const p of e.list('partner')) { if (p.bin) byBin.set(digits(p.bin), p); byName.set(orgKey(p.name), p); if (p.full) byName.set(orgKey(p.full), p); }
+    const accBy = new Map(accounts.filter(a => a.iik).map(a => [iik(a.iik), a])), fee = e.get('article', 'ar-bankfee') && !e.get('article', 'ar-bankfee')._del ? 'ar-bankfee' : null;
+    // статью берём из прошлого платежа этому же контрагенту
+    const past = (dir, id) => { if (!id) return null; const l = e.linked('partner', id, dir === 'out' ? 'payout' : 'payin').filter(o => o.posted).sort((a, b) => cmp(b.date, a.date))[0]; return l && !e.get('article', l.article)?._del ? l.article : null; };
     const seen = new Set();
     for (const k of ['payin', 'payout']) for (const o of e.all(k)) if (!o._del) seen.add([k, o.date, o.sum, o.doc || ''].join('|'));
-    const pick = (d, ...keys) => { for (const k of keys) if (d[k]) return d[k]; return ''; };
-    const side = (d, w) => ({ name: pick(d, w + 'Наименование', w + '1', w), bin: digits(pick(d, w + 'БИН_ИИН', w + 'БИН', w + 'ИИН', w + 'ИНН', w + 'БИНИИН')), iik: iik(pick(d, w + 'ИИК', w + 'РасчСчет', w + 'Счет')) });
+    const side = (d, w) => ({ name: read(d, w + 'Name'), bin: digits(read(d, w + 'Bin')), iik: iik(read(d, w + 'Iik')), bank: read(d, w + 'Bank'), bik: read(d, w + 'Bik'), kbe: read(d, w + 'Kbe') });
+    // согласованные заявки, которые ждут оплаты: списание в выписке закрывает их, а не создаёт второй платёж
+    const wait = e.list('payout', o => !o.posted && ['ok', 'req'].includes(o.state) && e.get('account', o.account)?.type !== 'cash'), used = new Set();
+    const bid = r => {
+      let best = null, top = 0; const same = wait.filter(o => !used.has(o.id) && Math.abs(o.sum - r.sum) < 0.01);
+      for (const o of same) { const w = payee(e, o), no = !!r.no && !!o.doc && digits(o.doc) === digits(r.no); let s = no ? 4 : 0;
+        if (w) { if (!(o.partner && o.partner === r.partner) && !(w.bin && w.bin === r.bin) && !(w.iik && w.iik === r.iik)) continue; s += 3; } else if (!no && (r.partner || same.filter(x => !payee(e, x)).length > 1)) continue;
+        s += (o.sent ? 2 : 0) + (o.state === 'ok' ? 1 : 0) + 0.5; if (s > top) { best = o; top = s; } }
+      if (best) used.add(best.id); return best;
+    };
     const rows = docs.map((d, n) => {
-      const pay = side(d, 'Плательщик'), rec = side(d, 'Получатель');
+      const pay = side(d, 'pay'), rec = side(d, 'rec');
+      const a1 = accBy.get(pay.iik), a2 = accBy.get(rec.iik), move = a1 && a2 && a1.id !== a2.id ? { from: a1.id, to: a2.id, name: `${a1.name} → ${a2.name}` } : null;
       const dir = own.has(rec.iik) ? 'in' : own.has(pay.iik) ? 'out' : ownBin && rec.bin === ownBin ? 'in' : ownBin && pay.bin === ownBin ? 'out' : d['ДатаПоступило'] ? 'in' : d['ДатаСписано'] ? 'out' : null;
-      const other = dir === 'out' ? rec : pay, date = parseDate(pick(d, dir === 'out' ? 'ДатаСписано' : 'ДатаПоступило', 'ДатаОперации', 'Дата')), amount = parseNum(d['Сумма']);
-      const purpose = [pick(d, 'НазначениеПлатежа'), d['НазначениеПлатежа1'], d['НазначениеПлатежа2']].filter(Boolean).join(' ').slice(0, 1000), no = pick(d, 'Номер', 'НомерДокумента');
+      const other = dir === 'out' ? rec : pay, date = parseDate(d[dir === 'out' ? 'ДатаСписано' : 'ДатаПоступило'] || d['ДатаОперации'] || read(d, 'date')), amount = parseNum(read(d, 'sum'));
+      const purpose = [read(d, 'purpose'), d['НазначениеПлатежа1'], d['НазначениеПлатежа2']].filter(Boolean).join(' ').slice(0, 1000), no = read(d, 'no');
       const p = (other.bin && byBin.get(other.bin)) || byName.get(orgKey(other.name)) || null;
       let order = null; const m = purpose.match(/ЗК[-\s№]*0*(\d{1,6})/i) || purpose.match(/(?:сч[её]т|заказ)[а-яё]*\.?\s*(?:на оплату\s*)?(?:№|N|No)?\s*0*(\d{1,6})(?![\d.])/i);
       if (m && p && dir === 'in') order = e.linked('partner', p.id, 'order').find(o => Number(String(o.no).split('-').pop()) === Number(m[1])) || null;
-      const dup = !!date && seen.has([dir === 'out' ? 'payout' : 'payin', date, r2(amount || 0), no].join('|'));
+      const dup = !!date && (move ? e.list('cashmove', o => o.date === date && Math.abs(o.sum - amount) < 0.01 && o.from === move.from && o.to === move.to).length > 0 : seen.has([dir === 'out' ? 'payout' : 'payin', date, r2(amount || 0), no].join('|')));
       const bad = !dir ? 'не понял, приход это или расход' : !date ? 'нет даты' : !(amount > 0) ? 'нет суммы' : null;
-      return { n: n + 1, dir, date, sum: r2(amount || 0), no, name: other.name, bin: other.bin, iik: other.iik, purpose, knp: pick(d, 'КодНазначенияПлатежа', 'КодНазПлатежа', 'КНП'), partner: p?.id || null, partnerName: p?.name || '', order: order?.id || null, orderNo: order?.no || '', article: e.article(dir === 'out' ? '3310' : '1210'), dup, bad, take: !dup && !bad };
+      const r = { n: n + 1, dir, date, sum: r2(amount || 0), no, name: other.name, bin: other.bin, iik: other.iik, purpose, knp: read(d, 'knp'), bank: other.bank, bik: other.bik, kbe: other.kbe, partner: p?.id || null, partnerName: p?.name || '', order: order?.id || null, orderNo: order?.no || '', article: null, dup, bad, take: !dup && !bad, move };
+      const b = dir === 'out' && !dup && !bad && !move ? bid(r) : null; if (b) Object.assign(r, { req: b.id, reqNo: b.no });
+      r.article = b?.article || (dir === 'out' && /^(010|012|121|122)$/.test(r.knp) ? e.article('3190') : null) || (dir === 'out' && /комисси/i.test(purpose) && !p && fee) || past(dir, p?.id) || e.article(dir === 'out' ? '3310' : '1210'); return r;
     });
     const acc = accounts.find(a => a.iik && own.has(iik(a.iik)) && (head.accounts || []).map(iik).includes(iik(a.iik)));
-    return { account: acc?.id || null, from: parseDate(head['ДатаНачала']), to: parseDate(head['ДатаКонца']), rows, stats: { all: rows.length, inn: r2(sum(rows.filter(r => r.dir === 'in'), r => r.sum)), out: r2(sum(rows.filter(r => r.dir === 'out'), r => r.sum)), dup: rows.filter(r => r.dup).length, unknown: rows.filter(r => !r.partner && !r.bad).length } };
+    return { account: acc?.id || null, fmt: learn(file), from: parseDate(head['ДатаНачала']), to: parseDate(head['ДатаКонца']), rows, stats: { all: rows.length, inn: r2(sum(rows.filter(r => r.dir === 'in'), r => r.sum)), out: r2(sum(rows.filter(r => r.dir === 'out'), r => r.sum)), dup: rows.filter(r => r.dup).length, unknown: rows.filter(r => !r.partner && !r.bad && !r.move && !r.req).length } };
   }
-  bankimport({ rows, account } = {}, user) {
-    const e = this.eng; if (!e.get('account', account)) fail('Выберите счёт, по которому пришла выписка');
-    let made = 0; const errors = [];
+  bankimport({ rows, account, fmt } = {}, user) {
+    const e = this.eng, A = e.get('account', account); if (!A) fail('Выберите счёт, по которому пришла выписка');
+    let made = 0, closedN = 0; const errors = [];
+    // как этот банк называет поля: пригодится, когда будем собирать файл платежей
+    if (fmt?.names && typeof fmt.names === 'object' && JSON.stringify(fmt.names) !== JSON.stringify(A.fmt?.names)) { const names = {}; for (const [k, v] of Object.entries(fmt.names)) if (NAMES[k]?.includes(v)) names[k] = v; e.patch('account', account, { fmt: { names, on: today(), ...(/пор/i.test(fmt.type || '') ? { type: String(fmt.type).slice(0, 40) } : {}), ...(/^[\d.]{1,8}$/.test(fmt.ver || '') ? { ver: fmt.ver } : {}) } }, { user }); }
     for (const r of rows || []) {
       try {
+        if (r.move) { e.save('cashmove', { date: r.date, from: r.move.from, to: r.move.to, sum: r.sum, note: r.purpose || null }, { user, post: true }); made++; continue; }
+        const bid = r.req && r.dir === 'out' ? e.get('payout', r.req) : null;
+        if (bid && !bid.posted && !bid._del) { e.save('payout', { ...clone(bid), date: r.date, account, sum: r.sum, doc: r.no || bid.doc, knp: bid.knp || (/^\d{3}$/.test(r.knp || '') ? r.knp : null) }, { user, post: true, fact: true }); made++; closedN++; continue; }
         let partner = r.partner || null;
-        if (!partner && r.create && r.name) { const d = e.dupes({ name: r.name, bin: r.bin })[0]; partner = d ? d.id : e.save('partner', { name: String(r.name).slice(0, 200), full: r.name, bin: r.bin || null, role: r.dir === 'in' ? 'client' : 'supplier', iik: r.iik || null }, { user, force: true }).id; }
+        if (!partner && r.create && r.name) { const d = e.dupes({ name: r.name, bin: r.bin })[0]; partner = d ? d.id : e.save('partner', { name: String(r.name).slice(0, 200), full: r.name, bin: r.bin || null, role: r.dir === 'in' ? 'client' : 'supplier', iik: r.iik || null, bank: r.bank || null, bik: r.bik || null, kbe: /^\d{2}$/.test(r.kbe || '') ? r.kbe : null }, { user, force: true }).id; }
+        // в карточке не было счёта — возьмём из выписки, чтобы потом платить без ручного ввода
+        if (partner && r.iik && iikOk(r.iik) && can(user, 'partner', 'w')) { const p = e.get('partner', partner); if (!p.iik) e.patch('partner', partner, { iik: r.iik, bank: p.bank || r.bank || null, bik: p.bik || r.bik || null, kbe: p.kbe || (/^\d{2}$/.test(r.kbe || '') ? r.kbe : null) }, { user }); }
         if (r.dir === 'in') e.save('payin', { date: r.date, account, sum: r.sum, partner, article: r.article || e.article('1210'), order: r.order || null, doc: r.no || null, purpose: r.purpose || null }, { user, post: true });
-        else e.save('payout', { date: r.date, account, sum: r.sum, partner, article: r.article || e.article('3310'), doc: r.no || null, purpose: r.purpose || null, who: user.id }, { user, post: true });
+        else e.save('payout', { date: r.date, account, sum: r.sum, partner, article: r.article || e.article('3310'), doc: r.no || null, purpose: r.purpose || null, who: user.id, knp: /^\d{3}$/.test(r.knp || '') ? r.knp : null, tax: { '010': 'opv', '012': 'so', 121: 'oosms', 122: 'vosms' }[r.knp] && e.get('article', r.article)?.acc === '3190' ? { '010': 'opv', '012': 'so', 121: 'oosms', 122: 'vosms' }[r.knp] : null }, { user, post: true, fact: true });
         made++;
       } catch (err) { if (!err.user) throw err; errors.push({ n: r.n, msg: err.message }); }
     }
-    return { made, errors };
+    return { made, closed: closedN, errors };
+  }
+
+  // ————— реестр платежей: согласовать, собрать файл для банка, отметить оплату —————
+  payreg({ account } = {}, user) {
+    const e = this.eng, t = today(), accs = e.list('account', a => !a.off), main = accs.find(a => a.id === e.org?.acc) || accs[0] || null, cur = accs.find(a => a.id === account) || main;
+    const all = e.list('payout', o => !o.posted && ['req', 'ok'].includes(o.state) && !closed(user, 'payout', o)), of = o => accs.some(a => a.id === o.account) ? o.account : main?.id, bank = !!cur && cur.type !== 'cash';
+    const rows = all.filter(o => of(o) === cur?.id).map(o => {
+      const w = payee(e, o); return { id: o.id, no: o.no, state: o.state, due: o.due || o.date, late: !!o.due && o.due < t, sum: o.sum, name: w?.name || (o.staff?.length ? `Зарплата, ${count(o.staff.length, 'человек', 'человека', 'человек')}` : o.tax ? taxName(o.tax) : e.name('article', o.article)), sub: bank && w ? [w.iik, w.bank].filter(Boolean).join(', ') : '', purpose: o.purpose || '', article: e.name('article', o.article), knp: o.knp || '', doc: o.doc || '', sent: o.sent || null, list: needList(o) && (o.staff?.length || o.salary) ? 1 : 0, who: e.name('user', o.who), lacks: bank ? lacks(e, o) : [] };
+    }).sort((a, b) => cmp(a.due, b.due) || cmp(a.no, b.no));
+    return { accounts: accs.map(a => ({ id: a.id, name: a.name, bank: a.type !== 'cash', bal: this.svc.vcol('account', 'bal', a), n: all.filter(o => of(o) === a.id).length })), account: cur?.id || null, name: cur?.name || '', bank, iik: !!cur && iikOk(cur.iik) && !!cur.iik, bal: cur ? this.svc.vcol('account', 'bal', cur) : 0, rows, boss: isBoss(user), pay: can(user, 'payout', 'p'), learned: cur?.fmt?.on || null };
+  }
+  _pays(ids, user, state) {
+    const list = [...new Set(Array.isArray(ids) ? ids : [])].slice(0, 300).map(id => this.eng.get('payout', id)).filter(o => o && !o._del && !o.posted && !closed(user, 'payout', o)); if (!list.length) fail('Выберите платежи');
+    const no = list.find(o => !state.includes(o.state)); if (no) fail(`Платёж ${no.no} ещё не согласован`); return list;
+  }
+  payapprove({ ids } = {}, user) {
+    if (!isBoss(user)) fail('Согласует директор', { code: 'rights' }); const e = this.eng, list = this._pays(ids, user, ['req', 'ok']).filter(o => o.state === 'req'); if (!list.length) return { n: 0 }; const S = r2(sum(list, o => o.sum));
+    e.atomic(() => {
+      for (const o of list) { e.patch('payout', o.id, { state: 'ok' }, { user, action: 'state' }); tell(e, 'payout', o, `Платёж ${o.no} на ${money(o.sum)} согласован`, { user, to: [o._by], auto: true }); }
+      tell(e, 'payout', list[0], list.length > 1 ? `Согласованы платежи: ${list.length} на ${money(S)}` : `Платёж ${list[0].no} на ${money(S)} согласован`, { user, to: e.list('user', u => !u.off && u.role === 'accountant').map(u => u.id), auto: true });
+    });
+    return { n: list.length, sum: S };
+  }
+  /** Файл для интернет-банка: даём платёжкам номера и помечаем, что они уже в файле. */
+  bankfile({ account, ids } = {}, user) {
+    const e = this.eng, a = e.get('account', account); if (!a || a.type === 'cash') fail('Выберите банковский счёт'); if (!a.iik || !iikOk(a.iik)) fail(`Проверьте ИИК в карточке счёта «${a.name}»`); if (!e.org?.bin) fail('Заполните БИН завода в настройках');
+    const list = this._pays(ids, user, ['ok']); for (const o of list) { const x = lacks(e, o); if (x.length) fail(`${o.no}, ${payee(e, o)?.name || e.name('article', o.article)}: ${x.join(', ')}`); }
+    const y = today().slice(0, 4), num = o => /^\d{1,5}$/.test(o.doc || '') ? Number(o.doc) : 0; /* длинные номера банк ставит сам */ let n = 0; for (const o of e.all('payout')) if (!o._del && o.account === a.id && (o.posted ? o.date : (o.sent || '')).startsWith(y)) n = Math.max(n, num(o));
+    const at = nowISO(), out = e.atomic(() => list.map(o => e.patch('payout', o.id, { account: a.id, doc: o.doc || String(++n), sent: at }, { user })));
+    return { name: `Платежи ${today()}.txt`, text: bankText(e, a, out), n: out.length, sum: r2(sum(out, o => o.sum)) };
+  }
+  /** Банк всё исполнил, а выписку грузить не хотят: проводим одной датой. */
+  paydone({ account, ids, date } = {}, user) {
+    const e = this.eng; if (!isDate(date)) fail('Укажите дату оплаты'); if (!e.get('account', account)) fail('Выберите счёт'); const errors = []; let n = 0, S = 0;
+    for (const o of this._pays(ids, user, ['ok'])) try { e.save('payout', { ...clone(o), date, account }, { user, post: true }); n++; S += o.sum; } catch (err) { if (!err.user) throw err; errors.push({ id: o.id, no: o.no, msg: err.message }); }
+    return { n, sum: r2(S), errors };
   }
 }
 
-/** Разбор текстовой выписки «1CClientBankExchange». Названия полей у банков отличаются — берём все известные варианты. */
-export function parseBank(text) {
-  const head = {}, docs = []; let cur = null;
-  for (const raw of String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
-    const line = raw.trim(); if (!line) continue;
-    const i = line.indexOf('='), key = (i < 0 ? line : line.slice(0, i)).trim(), val = i < 0 ? '' : line.slice(i + 1).trim();
-    if (key === 'СекцияДокумент') { cur = { type: val }; continue; }
-    if (key === 'КонецДокумента') { if (cur) docs.push(cur); cur = null; continue; }
-    if (cur) cur[key] = val; else { head[key] = val; if (key === 'РасчСчет') (head.accounts ||= []).push(val); }
-  }
-  return { head, docs };
-}

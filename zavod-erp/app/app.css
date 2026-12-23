@@ -508,6 +508,8 @@ table.budget{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5
 .cube .wide{grid-column:1/-1}
 .cube .like{display:flex;align-items:center;gap:6px;text-align:left;cursor:pointer}
 .cube .like span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pays-t th:nth-child(2){width:118px}.pays-t th:nth-child(3){width:30%}.pays-t th:nth-child(5){width:130px}.pays-t th:nth-child(6){width:15%}
+.more{margin-top:18px;border-top:1px solid var(--line);padding-top:10px}.more>summary{cursor:pointer;font-weight:600;padding:6px 0}.more ol{margin:4px 0 10px;padding-left:22px;max-width:74ch}.more li{margin:4px 0}.more .hint{max-width:74ch}
 .pills,.views{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .views{margin:-4px 0 12px}
 .pills .pill{max-width:100%}

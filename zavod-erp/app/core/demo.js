@@ -1,7 +1,7 @@
 // Демо-данные: ВЫМЫШЛЕННЫЙ завод, вымышленные клиенты, люди и цифры.
 // Программа «проживает» три-четыре месяца работы завода день за днём, чтобы было что посмотреть.
 import { fillBudget, MM } from './budget.js';
-import { today, nowISO, addDays, addHours, addMonths, monthOf, monthEnd, weekday, r2, r3, sum, fdate, fmonth } from './util.js';
+import { today, nowISO, addDays, addHours, addMonths, monthOf, monthEnd, weekday, r2, r3, sum, fdate, fmonth, sampleIik } from './util.js';
 import { calc, vatOn, vatPart } from './rules.js';
 import { seedBase } from './seed.js';
 import { accrue, payRates, planOf, daysOf, tally, workDays, taxName, HELD, OVER } from './pay.js';
@@ -82,11 +82,12 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
     // ————— справочники —————
     seedBase(eng, { name: 'ТОО «Демо Газоблок»', demo: true, date: S0 });
     for (const [id, name, login, role] of DEMO_USERS) S('user', { id, name, login, role });
-    S('account', { ...eng.get('account', 'acc-bank'), bank: 'Банк (пример)', iik: 'KZ00DEMO0000000001', bik: 'DEMOKZKA' });
+    S('account', { ...eng.get('account', 'acc-bank'), bank: 'Банк (пример)', iik: sampleIik(1), bik: 'DEMOKZKA' });
     S('org', { ...eng.org, short: 'Демо Газоблок', bin: '000000000001', address: 'г. Примерный, Промзона, 1', phone: '+7 700 000 00 01', email: 'demo@example.com', site: 'example.com', boss: 'Директоров Д. Д.', chief: 'Бухгалтерова Б. Б.', store: 'Кладовщиков К. К.', workdays: '7', planM3: 2900, planOut: 2900, disc: 3, tax: 20, kmPrice: 450, cert: 'KZ.0000000.00.00.00000 (пример)', certTill: addMonths(monthOf(T), 5) + '-28' });
     const rc = eng.get('recipe', 'rc-d500'); S('recipe', { ...rc, name: 'D500 — рабочая (пример)', conv: 13200 });
-    for (const [i, x] of STAFF.entries()) { const crew = x[2] === 'prod' && / ([12])$/.exec(x[0])?.[1]; S('employee', { id: 'e-' + (i + 1), name: x[0], post: x[1], dept: x[2], pay: x[3], rate: x[4], hired: '2024-02-01', phone: `+7 700 000 01 ${String(i + 10)}`, sched: crew ? '22' : '5', anchor: crew ? addDays(S0, crew === '2' ? 2 : 0) : null, born: `${1979 + (i * 7) % 22}-0${1 + i % 9}-1${i % 9}`, ...PERKS[x[0]] }); }
-    for (const [id, name, days] of SUPPLIERS) S('partner', { id, name, role: 'supplier', form: 'too', bin: '0000000001' + String(++n).padStart(2, '0'), terms: days ? 'defer' : 'prepay', days, phone: `+7 700 000 02 ${String(n % 90 + 10)}` });
+    for (const [i, x] of STAFF.entries()) { const crew = x[2] === 'prod' && / ([12])$/.exec(x[0])?.[1]; S('employee', { id: 'e-' + (i + 1), name: x[0], post: x[1], dept: x[2], pay: x[3], rate: x[4], hired: '2024-02-01', phone: `+7 700 000 01 ${String(i + 10)}`, iin: '0000000004' + String(i + 1).padStart(2, '0'), iik: sampleIik(400 + i), sched: crew ? '22' : '5', anchor: crew ? addDays(S0, crew === '2' ? 2 : 0) : null, born: `${1979 + (i * 7) % 22}-0${1 + i % 9}-1${i % 9}`, ...PERKS[x[0]] }); }
+    for (const [id, name, days] of SUPPLIERS) S('partner', { id, name, role: 'supplier', form: 'too', bin: '0000000001' + String(++n).padStart(2, '0'), terms: days ? 'defer' : 'prepay', days, phone: `+7 700 000 02 ${String(n % 90 + 10)}`, ...(id === 'p-pal' ? {} : { iik: sampleIik(100 + n), bank: 'Банк поставщика (пример)', bik: 'DEMOKZ2A', kbe: '17' }) });
+    S('partner', { id: 'p-tax', name: 'Управление госдоходов (пример)', role: 'other', form: 'gu', bin: '000000000190', iik: sampleIik(190), bank: 'Казначейство (пример)', bik: 'DEMOKZ3A', kbe: '11' });
     const C = CLIENTS.map(([id, name, form, man, days, limit, w, size, late, obj], i) => {
       S('partner', { id, name, form, role: 'client', bin: '0000000002' + String(i + 1).padStart(2, '0'), manager: 'u-' + man, terms: days ? 'defer' : 'prepay', days, limit, phone: `+7 700 000 03 ${i + 10}`, source: pick(['call', 'wa', 'insta', 'site', 'gis', 'ref', 'repeat']), address: 'г. Примерный', boss: form === 'fl' ? null : 'Примеров П. П.', contacts: form === 'fl' ? [] : [{ name: pick(['Асхат', 'Елена', 'Нурлан', 'Виктор', 'Дина']), role: 'Прораб', phone: `+7 700 000 04 ${i + 10}` }], objects: [{ name: obj, address: 'г. Примерный', km: ri(6, 32) }] });
       const c = { id, name, form, man: 'u-' + man, days, limit, w, size, late, obj, contract: null, debt: [], pal: 0, credit: 0 };
@@ -123,9 +124,11 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
 
     // ————— день за днём —————
     const orders = [], queue = [], bills = [], arrivals = [], pours = [];
+    bills.push({ due: addDays(S0, 6), partner: 'p-cem', sum: 3900000, text: 'Цемент, долг на начало учёта' }, { due: addDays(S0, 10), partner: 'p-power', sum: 5600000, text: 'Электроэнергия, долг на начало учёта' });
     const vq = {}, qOf = m => `${m.slice(0, 4)}-${Math.ceil(m.slice(5, 7) / 3)}`;
     let bank = 38500000, cash = 640000, outVat = 0, inVat = 0, monthVol = 0, trips = 0, prevTax = null, meters = { el: 412300, gas: 988100, water: 15230 };
-    const pay = (d, time, o) => { put('payout', d, time, { date: d, state: 'paid', posted: true, account: 'acc-bank', who: 'u-acc', doc: String(1000 + docs.length % 9000), ...o }, 'u-acc'); if ((o.account || 'acc-bank') === 'acc-bank') bank -= o.sum; else cash -= o.sum; };
+    const GOODS = SUPPLIERS.slice(0, 7).map(x => x[0]), knp = o => o.article === 'ar-salary' ? '332' : ['ar-taxes', 'ar-kpn', 'ar-vat'].includes(o.article) || ['ipn', 'sn'].includes(o.tax) ? '911' : GOODS.includes(o.partner) ? '710' : { opv: '010', so: '012', oosms: '121', vosms: '122' }[o.tax] || null;
+    const pay = (d, time, o) => { if (['ar-taxes', 'ar-kpn', 'ar-vat'].includes(o.article) || ['ipn', 'sn'].includes(o.tax)) o.partner ||= 'p-tax'; o.knp ??= knp(o); put('payout', d, time, { date: d, state: 'paid', posted: true, account: 'acc-bank', who: 'u-acc', doc: String(1000 + docs.length % 9000), ...o }, 'u-acc'); if ((o.account || 'acc-bank') === 'acc-bank') bank -= o.sum; else cash -= o.sum; };
     const bill = (d, partner, article, total, text, days) => { const o = { date: d, partner, posted: true, vat, inv: `№ ${ri(100, 999)} от ${fdate(d)}`, wh: 'wh-raw', due: addDays(d, days ?? 7), serv: [{ article, text, sum: total }], lines: [] }; calc('receipt', o, eng); inVat += o.vatSum; put('receipt', d, '17:10', o, 'u-acc'); bills.push({ due: o.due, partner, sum: total, text, ref: o.inv }); return o; };
     // табели: смены по графику, у кого-то отпуск, кто-то болел
     const outDay = new Map(), monthly = STAFF.map((x, i) => x[3] === 'month' ? 'e-' + (i + 1) : null).filter(Boolean);
@@ -324,7 +327,7 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
     const dr = { date: T, partner: 'c-karkas', contract: 'k-karkas', manager: 'u-s1', state: 'draft', ship: addDays(T, 4), how: 'self', byList: true, withPal: true, palPrice: 2600, vat, lines: [{ item: 'it-b100', qty: 24 }, { item: 'it-glue', qty: 20 }] };
     calc('order', dr, eng); put('order', T, '11:05', dr, 'u-s1');
     if (T !== monthEnd(T)) tabels(monthOf(T), T, false);
-    bills.filter(x => !x.done && !x.staff && x.due <= addDays(T, 9)).sort((a, b) => a.due < b.due ? -1 : 1).slice(0, 7).forEach((x, i) => put('payout', i < 5 ? addDays(T, -1) : T, '12:3' + i, { date: T, due: x.due < T ? T : x.due, state: i < 2 ? 'ok' : 'req', account: 'acc-bank', partner: x.partner, contract: x.contract || null, article: x.art || 'ar-supplier', sum: x.sum, who: 'u-sup', purpose: x.text + (x.ref ? `, ${x.ref}` : '') }, 'u-sup'));
+    bills.filter(x => !x.done && !x.staff && x.due <= addDays(T, 9)).sort((a, b) => a.due < b.due ? -1 : 1).slice(0, 7).forEach((x, i) => put('payout', i < 5 ? addDays(T, -1) : T, '12:3' + i, { date: T, due: x.due < T ? T : x.due, state: i < 2 ? 'ok' : 'req', account: 'acc-bank', partner: x.partner, contract: x.contract || null, article: x.art || 'ar-supplier', sum: x.sum, who: 'u-sup', knp: knp(x), purpose: x.text + (x.ref ? `, ${x.ref}` : '') }, 'u-sup'));
 
     const L = (at, by, type, text) => ({ at: addDays(T, at[0]) + 'T' + at[1], by, type, text });
     const deal = (ago, stage, man, who, o) => put('deal', addDays(T, -ago), `1${ri(0, 6)}:${ri(10, 59)}`, { date: addDays(T, -ago), stage, manager: man, byList: true, ...(who.startsWith('c-') ? { partner: who } : { contact: who, phone: `+7 700 000 06 ${ri(10, 99)}` }), ...o }, man);
