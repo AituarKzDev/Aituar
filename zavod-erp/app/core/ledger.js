@@ -439,7 +439,7 @@ export function owes(L, eng) {
     const p = eng.get('partner', id);
     for (const l of x.lots) {
       const z = Math.min(l.left, Math.max(0, x.adv)); l.left = r2(l.left - z); x.adv = r2(x.adv - z);
-      const d = eng.get(l.kind, l.id), c = eng.get('contract', d?.contract) || p || {}; l.due = l.till || d?.due || addDays(l.date, c.terms === 'defer' ? c.days || 0 : 0);
+      const trip = l.kind === 'shipment', d = trip ? null : eng.get(l.kind, l.id), c = eng.get('contract', d?.contract) || p || {}; /* в отгрузке договор клиента, а рейс оплачиваем по условиям перевозчика */ l.due = l.till || d?.due || addDays(l.date, c.terms === 'defer' ? c.days || 0 : 0);
     }
     x.lots = x.lots.filter(l => l.left > 0.004);
     for (const l of x.lots) { x.debt = r2(x.debt + l.left); if (l.due < t && l.left >= 1) { x.over = r2(x.over + l.left); if (!x.oldest || l.due < x.oldest) x.oldest = l.due; } }

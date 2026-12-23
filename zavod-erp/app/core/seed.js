@@ -48,7 +48,7 @@ export const BLOCKS = [['b100', 100, 64, 1.2], ['b200', 200, 32, 1.2], ['b250', 
 export const PRICES = { p0: 43500, p1: 43100, p2: 42600, p3: 42300, second: 32000, glue: 2300, unload: 15000 };
 
 /** Реквизиты завода для чистого старта (в примере с вымышленным заводом не используются). */
-export const OWN = { name: 'ТОО «Stroygood»', short: 'STROY GOOD', bin: '151140014540', address: 'г. Астана, район Байконыр, ул. С 346, здание 4', phone: '+77710559806', cert: 'KZ.7500551.01.01.51420', certTill: '2026-10-30', gost: 'ГОСТ 31360-2007' };
+export const OWN = { name: 'ТОО «Stroygood»', short: 'STROY GOOD', bin: '151140014540', address: 'г. Астана, район Байконыр, ул. С 346, здание 4', phone: '+77710559806', hours: 'Пн–Пт 08:00–17:00', cert: 'KZ.7500551.01.01.51420', certTill: '2026-10-30', gost: 'ГОСТ 31360-2007' };
 
 export function seedBase(eng, { name = 'Завод газоблока', user = null, demo = false, date = today() } = {}) {
   const S = (kind, raw) => eng.save(kind, raw, { trusted: true, user });

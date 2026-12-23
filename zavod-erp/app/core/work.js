@@ -50,7 +50,7 @@ export class Work {
     }
     if (canReport(user, 'debts')) {
       let debt = 0, over = 0; const worst = [];
-      for (const p of e.list('partner')) { if (mineOnly && p.manager !== user.id) continue; const s = e.settle(p.id); debt += s.debt; over += s.over; if (s.over > 0) worst.push([p, s]); }
+      for (const p of e.list('partner')) { if (mineOnly && p.manager !== user.id) continue; const s = e.settle(p.id); debt += s.debt; over += s.over; if (s.over > Math.max(1, e.org?.tiny ?? 1000)) worst.push([p, s]); }
       tile('Долги клиентов', debt, 'm', { sub: over ? `просрочено ${about(over)}` : 'без просрочки', tone: over ? 'bad' : null, open: { report: 'debts' } });
       for (const [p, s] of worst.sort((a, b) => b[1].over - a[1].over).slice(0, 5)) add('bad', `Просрочен долг: ${p.name}`, `${about(s.over)} с ${fdate(s.oldest)}`, { kind: 'partner', id: p.id });
     }

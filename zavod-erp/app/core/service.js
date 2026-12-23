@@ -16,7 +16,8 @@ import { merge, MERGE, dupeCards } from './merge.js';
 import { dupGroups } from './check.js';
 import { lotBook, lotsFor, lotName } from './lots.js';
 import { claimCost, claimOpen } from './reports-ops.js';
-import { KNP, lacks, cleanIik } from './bankfile.js';
+import { KNP } from './bankfile.js';
+import { messagesFor, canWrite } from './messages.js';
 
 const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 const need = (user, kind, op = 'r') => { if (!has(KINDS, kind)) fail('Неизвестный вид данных'); if (!can(user, kind, op)) fail(op === 'r' ? 'Нет доступа к этому разделу' : 'Недостаточно прав. Обратитесь к администратору.', { code: 'rights' }); };
@@ -548,6 +549,14 @@ const API = {
   lotsof({ kind, id }, user) {
     need(user, 'shipment'); if (!['shipment', 'claim'].includes(kind)) fail('Партии есть только у отгрузок'); const e = this.eng, L = (l, ...f) => l && Object.fromEntries(f.map(k => [k, l[k] ?? null]));
     return lotsFor(e, kind, id).map(x => ({ item: x.item, q: x.q, no: lotName(e, x.lot), date: x.lot?.date || '', own: !!x.own, lab: L(x.lab, 'no', 'date', 'dens', 'mpa', 'cls', 'hum', 'shrink', 'res') }));
+  },
+  /** Готовые тексты для WhatsApp и телефоны, кому писать. */
+  texts({ kind, id }, user) { need(user, kind); const o = this.eng.get(kind, id); if (!o || o._del) fail('Запись не найдена'); return messagesFor(this.eng, kind, o, user); },
+  /** Отметка в карточке, что клиенту написали: чтобы не писали дважды. */
+  texted({ kind, id, label, text }, user) {
+    need(user, kind); const e = this.eng, o = e.get(kind, id); if (!o || !canWrite(kind)) fail('Запись не найдена'); if (user.role === 'viewer') return { ok: true }; const what = String(label || 'сообщение').slice(0, 80), body = String(text || '').trim().slice(0, 900);
+    if (kind === 'deal' && can(user, 'deal', 'w')) e.patch('deal', o.id, { log: logAdd(o, user, 'wa', what) }, { user }); else e.save('note', { of: kind + ':' + o.id, text: `Написали в WhatsApp: ${what}\n${body}`, to: [], at: [], seen: [], auto: false }, { user, trusted: true, action: 'note' });
+    return { ok: true };
   },
   /** Цифры для авансового отчёта: что было на руках у сотрудника до него. */
   adv({ id }, user) {

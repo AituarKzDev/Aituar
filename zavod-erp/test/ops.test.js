@@ -73,7 +73,8 @@ test('наёмная машина: рейс из карточки, расход,
   const v = add('vehicle', { name: '123 ABC 01', carrier: car.id, rate: 46400, rateVat: true, driver: 'Водитель' });
   let o = call('make', { kind: 'shipment', preset: { partner: cl.id, how: 'deliv', object: 'Объект', deliv: 58000, lines: [{ item: 'it-b200', qty: 30, price: 46400 }] } }).obj;
   o = call('refill', { kind: 'shipment', obj: { ...o, vehicle: v.id }, field: 'vehicle' }).obj; assert.equal(o.carrier, car.id); assert.equal(o.trip, 46400); assert.equal(o.tripVat, true);
-  const s = add('shipment', { ...o, date: '2026-09-08' }); assert.equal(eng.owe(car.id).debt, 46400); assert.equal(eng.ledger.balance('7110', { partner: car.id }).v, 40000); assert.equal(eng.ledger.balance('1420').v, 6400); balanced(eng);
+  const k = add('contract', { partner: cl.id, no: 'К-7', date: '2026-01-05', side: 'sale', terms: 'defer', days: 60 });
+  const s = add('shipment', { ...o, date: '2026-09-08', contract: k.id }); assert.equal(eng.owe(car.id).debt, 46400); assert.equal(eng.owe(car.id).lots[0].due, '2026-09-15', 'срок — по условиям перевозчика, а не клиента'); assert.equal(eng.ledger.balance('7110', { partner: car.id }).v, 40000); assert.equal(eng.ledger.balance('1420').v, 6400); balanced(eng);
   const r = rep(p, 'trips', year); assert.equal(tile(r, 'Взяли с клиентов').v, 50000); assert.equal(tile(r, 'Платим за машины').v, 40000); assert.equal(tile(r, 'Осталось на доставке').v, 10000);
   assert.ok(tile(rep(p, 'vat', { from: '2026-07-01', to: '2026-09-30' }), 'Сверка с проводками').v.startsWith('сходится'));
   // самовывоз: рейс не нужен
@@ -89,7 +90,7 @@ test('подотчёт: выдали, отчитался, вернул оста�
   const a = call('make', { kind: 'advrep', base: { kind: 'payout', id: out.id } }).obj; assert.equal(a.employee, e.id);
   assert.throws(() => add('advrep', { ...a, date: '2026-09-05', lines: [{ text: 'Что-то', sum: 10 }] }), /выберите статью/); assert.throws(() => add('advrep', { ...a, date: '2026-09-05', lines: [{ article: 'ar-supplier', sum: 10 }] }), /какому поставщику/);
   const d = add('advrep', { ...a, date: '2026-09-05', lines: [{ doc: 'Чек', text: 'Бумага', article: 'ar-office', sum: 20000 }, { item: 'it-glue', qty: 10, sum: 23000 }] }); assert.equal(d.total, 43000); assert.equal(bal(), 57000); assert.equal(r3(eng.ledger.qtyOn('it-glue')), 10);
-  assert.deepEqual(call('adv', { id: d.id }), { before: 0, got: 100000, docs: `${out.no} от 03.09.2026`, why: 'Под отчёт' in {} ? '' : call('adv', { id: d.id }).why });
+  const { why, ...got } = call('adv', { id: d.id }); assert.deepEqual(got, { before: 0, got: 100000, docs: `${out.no} от 03.09.2026` }); assert.equal(typeof why, 'string');
   add('payin', { date: '2026-09-06', account: 'acc-cash', article: 'ar-advance', employee: e.id, sum: 57000 }); assert.equal(bal(), 0); balanced(eng);
   const r = rep(p, 'advances', year), x = tab(r, 'По сотрудникам').rows[0]; assert.deepEqual([x.got, x.rep, x.back, x.bal], [100000, 43000, 57000, 0]);
   // перерасход: завод должен сотруднику — это обязательство, а не долг перед заводом

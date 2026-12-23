@@ -448,9 +448,9 @@ export class Engine {
     const t = this.terms(partner, contract), s = this.settle(partner), o = this.get('order', orderId);
     if (o?.allow) return null;
     if (t.stop) return `Отгрузка клиенту запрещена${t.stopWhy ? ': ' + t.stopWhy : ''}`;
-    const after = r2(s.net + add);
-    if (t.terms === 'prepay') return after > 1 ? `Клиент работает по предоплате, не хватает ${money(Math.ceil(after))}` : null;
-    if (s.over > 1) return `У клиента просрочен долг ${money(Math.round(s.over))} с ${fdate(s.oldest)}`;
+    const after = r2(s.net + add), tiny = this.org?.tiny ?? 1000; // копейки и округления машину не останавливают
+    if (t.terms === 'prepay') return after > Math.max(1, tiny) ? `Клиент работает по предоплате, не хватает ${money(Math.ceil(after))}` : null;
+    if (s.over > Math.max(1, tiny)) return `У клиента просрочен долг ${money(Math.round(s.over))} с ${fdate(s.oldest)}`;
     if (t.limit && after > t.limit + 1) return `Долг станет ${money(Math.round(after))} — больше лимита ${money(t.limit)}`;
     return null;
   }

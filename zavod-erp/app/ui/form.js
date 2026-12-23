@@ -6,6 +6,7 @@ import { go, create, open, close, current, keep } from './shell.js';
 import { panelBlock, stateChip, val, pallets } from './blocks.js';
 import { mark } from './list.js';
 import { PRINTS, printForm, printsFor } from './print.js';
+import { writeTo, mayWrite } from './message.js';
 import { talkPart } from './talk.js';
 import { tabelGrid } from './tabel.js';
 import { budgetSheet } from './budget.js';
@@ -154,6 +155,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     const acts = [...(P.acts || [])].sort((x, y) => (y.main || 0) - (x.main || 0)); acts.forEach((x, i) => { const b = btn(x.label, () => act(x), { cls: (x.main && !dirty && !a.some(y => y.classList.contains('main')) ? 'main' : '') + (i > 1 ? ' hide-s' : '') }); if (i < 3) a.push(b); if (i > 0) more.push({ label: x.label, ic: 'dot', run: () => act(x) }); });
     if (kind === 'user' && S.user.role === 'admin' && !isNew && S.mode === 'server') a.push(btn('Задать пароль', () => setPass(o), { ic: 'lock' }));
     if (prints.length) { const b = btn('Печать', () => prints.length === 1 ? print(prints[0]) : menu(b, prints.map(p => ({ label: PRINTS[p], ic: 'print', run: () => print(p) }))), { ic: 'print' }); a.push(b); }
+    if (!isNew && mayWrite(kind, o)) a.push(btn('Написать', async () => { if (dirty && !(await save())) return; try { if (await writeTo(kind, o.id)) apply(await call('get', { kind, id: o.id })); } catch (e) { oops(e); } }, { ic: 'chat', title: 'Готовое сообщение в WhatsApp' }));
     const bases = (K.base || []).filter(k => can(S.user, k, 'w')); if (bases.length && !isNew && !o._del) { const b = btn('Создать', () => menu(b, [{ head: 'На основании этой записи' }, ...bases.map(k => ({ label: KINDS[k].one, ic: KINDS[k].icon, run: async () => { if (dirty && !(await save())) return; create(k, { base: { kind, id: o.id } }); } }))]), { ic: 'plus' }); a.push(b); }
     if (!isNew) { if (w && !K.single) more.push({ label: 'Скопировать', ic: 'copy', run: () => create(kind, { copy: o.id }) }); if (P.can.d && !o._del && MERGE.includes(kind) && canMerge(S.user, kind)) more.push({ label: 'Объединить с дублем', ic: 'people', run: async () => { if (dirty && !(await save())) return; if (await joinDialog(kind, o, full(o))) apply(await call('get', { kind, id: o.id }), true); } }); if (o.posted && P.can.p) more.push({ label: 'Отменить проведение', ic: 'undo', run: () => run('unpost', 'Проведение отменено') }); if (P.can.d && !o._del && !K.single) more.push('-', { label: 'Пометить на удаление', ic: 'trash', danger: true, run: async () => { if (await ask('Пометить на удаление?', `«${titleOf(kind, o)}» исчезнет из списков и отчётов. Вернуть можно: в списке «Ещё → Показать удалённые».`, 'Пометить', { danger: true })) run('remove', 'Помечено на удаление'); } }); }
     const m = more.length ? btn('', () => menu(m, more), { ic: 'more', cls: 'icon', title: 'Ещё' }) : null; put(bar, a, m, dirty && h('small.unsaved', 'Не записано'));
