@@ -2,7 +2,7 @@
 import { h, icon, put, btn, menu, toast, oops, $, $$, local, later, spinner, dialog, ask, popup, closePop } from './dom.js';
 import { S, T, call, on, emit, boot } from './api.js';
 import { KINDS } from '../core/schema.js';
-import { can, canReport, isBoss, ROLES } from '../core/rights.js';
+import { can, canReport, isBoss, baseOf, ROLES } from '../core/rights.js';
 import { CUBES, allowed } from '../core/cube.js';
 import { REPORTS } from '../core/reports.js';
 import { count, norm } from '../core/util.js';
@@ -10,8 +10,8 @@ import { BRAND, logo } from './brand.js';
 
 // ————— меню: раздел → страницы. l — список, r — отчёт, w — рабочее место, s — служебная —————
 export const WORK = { funnel: ['Воронка продаж', 'funnel', 'deal'], ship: ['Доска отгрузок', 'truck', 'shipment'], plan: ['План и автоклавы', 'calendar', 'plan'], supply: ['Что закупить', 'cart', 'purchase'], bank: ['Выписка банка', 'bank', 'payin', 'p'], pays: ['Реестр платежей', 'moneyout', 'payout'], sale: ['Быстрая продажа', 'bolt', 'order', 'w'], close: ['Закрытие месяца', 'lock', 'opening', 'p'] };
-export const ADMIN = { import: ['Загрузка из Excel', 'excel', u => can(u, 'partner', 'w') || can(u, 'item', 'w')], fields: ['Свои поля', 'edit', isBoss], log: ['Журнал действий', 'history', isBoss], dupes: ['Объединение дублей', 'people', u => isBoss(u) || u.role === 'accountant'], backup: ['Резервные копии', 'db', u => u.role === 'admin' && S.mode === 'server'], help: ['Как пользоваться', 'info', () => true] };
-const MENU = [
+export const ADMIN = { roles: ['Роли и права', 'key', isBoss], import: ['Загрузка из Excel', 'excel', u => can(u, 'partner', 'w') || can(u, 'item', 'w')], fields: ['Свои поля', 'edit', isBoss], log: ['Журнал действий', 'history', isBoss], dupes: ['Объединение дублей', 'people', u => isBoss(u) || baseOf(u) === 'accountant'], backup: ['Резервные копии', 'db', u => u.role === 'admin' && S.mode === 'server'], help: ['Как пользоваться', 'info', () => true] };
+export const MENU = [
   ['Главное', 'home', ['home', 'l-task', 'c-new', 'r-top10']],
   ['Продажи', 'order', ['w-funnel', 'w-sale', 'l-deal', 'l-order', 'l-partner', 'l-contract', 'l-price', 'l-claim', 'r-debts', 'r-recon', 'r-sales', 'r-portfolio', 'r-funnel', 'r-clients', 'r-abc', 'r-planfact', 'r-claims']],
   ['Склад и отгрузка', 'truck', ['w-ship', 'l-shipment', 'r-stock', 'r-stale', 'r-moves', 'l-return', 'l-palret', 'r-pallets', 'r-trips', 'l-inventory', 'l-transfer', 'l-writeoff', 'l-vehicle', 'l-warehouse']],
@@ -20,7 +20,7 @@ const MENU = [
   ['Деньги', 'moneyin', ['w-pays', 'w-bank', 'l-payin', 'l-payout', 'l-cashmove', 'l-advrep', 'l-offset', 'r-cash', 'r-payplan', 'r-advances', 'l-account', 'l-article']],
   ['Зарплата и кадры', 'person', ['l-salary', 'l-tabel', 'r-payroll', 'l-employee']],
   ['Учёт и прибыль', 'scales', ['w-close', 'r-check', 'r-pnl', 'r-budget', 'l-budget', 'r-balance', 'r-vat', 'r-tb', 'r-entries', 'l-asset', 'l-opening']],
-  ['Настройки', 'gear', ['d-org-main', 'l-user', 'l-item', 's-import', 's-dupes', 's-fields', 's-log', 's-backup', 's-help']],
+  ['Настройки', 'gear', ['d-org-main', 'l-user', 's-roles', 'l-item', 's-import', 's-dupes', 's-fields', 's-log', 's-backup', 's-help']],
 ];
 export function pageInfo(route) {
   const [t, name] = route.split('-');
@@ -31,6 +31,7 @@ export function pageInfo(route) {
   if (t === 'w') { const x = WORK[name]; return { label: x?.[0], ic: x?.[1], ok: x && can(S.user, x[2], x[3] || 'r') }; }
   if (t === 's') { const x = ADMIN[name]; return { label: x?.[0], ic: x?.[1], ok: x && x[2](S.user) }; }
   if (route === 'd-org-main') return { label: 'Настройки завода', ic: 'gear', ok: isBoss(S.user) };
+  if (t === 'd' || t === 'n') return { label: KINDS[name]?.one, ic: KINDS[name]?.icon, ok: can(S.user, name, t === 'n' ? 'w' : 'r') };
   return { label: route, ic: 'dot', ok: true };
 }
 const CREATE = ['deal', 'order', 'shipment', 'payin', 'payout', 'batch', 'load', 'output', 'receipt', 'purchase', 'lab', 'palret', 'claim', 'advrep', 'task', 'partner'];
@@ -172,6 +173,6 @@ addEventListener('keydown', e => {
   else if (e.altKey && k === 'KeyW') { e.preventDefault(); close(); }
 });
 const fresh = later(() => { for (const t of tabs) if (t.refresh) { if (t === cur) t.refresh('live'); else t.stale = true; } }, 350);
-on('change', c => { for (const t of tabs) t.onchange?.(c); if (c.kind === 'note' || c.kind === '*') { if (c.kind === '*' || c.to?.includes(S.user?.id)) ring?.load(c.kind === 'note'); } if (c.kind !== 'note' && c.kind !== 'file') fresh(); }); on('look', () => { if (side) drawSide(); });
+on('change', c => { for (const t of tabs) t.onchange?.(c); if (c.kind === 'note' || c.kind === '*') { if (c.kind === '*' || c.to?.includes(S.user?.id)) ring?.load(c.kind === 'note'); } if (c.kind !== 'note' && c.kind !== 'file') fresh(); }); on('look', () => { if (!side) return; drawSide(); for (const t of tabs.filter(t => !t.dirty && !pageInfo(t.route).ok)) close(t, true); }); // права урезали — открытые страницы закрываются
 on('online', ok => { if (bell) bell.hidden = ok; });
 export const unmount = () => { keep.now(); for (const t of tabs.splice(0)) { t.ondrop?.(); t.el.remove(); } cur = root = bar = ring = null; };

@@ -17,7 +17,7 @@ const shell = (host, ...kids) => { put(host, frame(kids)); host.querySelector('i
 export function loginView(host, st, done) {
   const login = h('input.inp', { type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false' }), p = pass(), go = async (l, pw) => { await T.raw('login', { login: l, password: pw }); await done(); };
   shell(host, h('h1', 'Вход'), (st.org.short || st.org.name) && h('p.hint', st.org.name || st.org.short), form({ login, password: p.i }, 'Войти', () => go(login.value, p.i.value), field('Логин', login, { wide: 1 }), field('Пароль', p.el, { wide: 1 })),
-    st.demoUsers ? h('section.demo-in', h('h3', 'Пример завода: войти в роли'), h('div', st.demoUsers.map(u => h('button', { type: 'button', onclick: () => go(u.login, 'demo-demo').catch(oops) }, h('b', ROLES[u.role].name), h('small', u.name))))) : h('p.hint', 'Забыли пароль? Новый задаст администратор: «Настройки → Пользователи».'));
+    st.demoUsers ? h('section.demo-in', h('h3', 'Пример завода: войти в роли'), h('div', st.demoUsers.map(u => h('button', { type: 'button', onclick: () => go(u.login, 'demo-demo').catch(oops) }, h('b', (ROLES[u.role]?.name || '')), h('small', u.name))))) : h('p.hint', 'Забыли пароль? Новый задаст администратор: «Настройки → Пользователи».'));
 }
 
 export function setupView(host, st, done) {

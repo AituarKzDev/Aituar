@@ -3,7 +3,8 @@
 import { today, nowISO, addDays, r2, r3, fail, clone, cmp, norm, digits, fdate, fdt, money, qty, fmt, sum, phoneKey, monthEnd, monthOf, monthDays, fmonth, cap, uid, iikOk } from './util.js';
 import { KINDS, DOCS, CATS, LOOKUPS, ACC, CLAIMS, SHIFTS, titleOf, docTitle, optLabel, itemAcc } from './schema.js';
 import { calc, defaults, vatOn, listPrice, needFor, isM3, palletsFor } from './rules.js';
-import { can, sees, closed, canReport, isBoss, ROLES } from './rights.js';
+import { can, sees, closed, canReport, isBoss, baseOf, ownOnly, BYMANAGER, ROLES } from './rights.js';
+import { ROLE_API } from './roles.js';
 import { TAXES, taxName, taxTill, payRates, yearBefore, staffPay, staffDue, fillTabel, avgDay, normOf, workDays, parseMarks } from './pay.js';
 import { fillBudget } from './budget.js';
 import { runCube, cubeVals, cubeDocs, tidy, menuOf, allowed, SAMPLES } from './cube.js';
@@ -29,7 +30,7 @@ export class Service {
     if (!has(API, method)) fail('Неизвестная команда');
     const f = API[method];
     if (!user) fail('Войдите в программу', { code: 'auth' });
-    const p = params || {}; for (const [k, id] of [[p.kind, p.id], [p.kind, p.obj?.id], [p.kind, p.copy], [p.base?.kind, p.base?.id]]) if (id && has(KINDS, k) && closed(user, k, this.eng.get(k, id))) fail('Выплаты сотрудникам видят директор и бухгалтерия', { code: 'rights' });
+    const p = params || {}; for (const [k, id] of [[p.kind, p.id], [p.kind, p.obj?.id], [p.kind, p.copy], [p.base?.kind, p.base?.id]]) if (id && has(KINDS, k) && closed(user, k, this.eng.get(k, id), this.eng)) fail(k === 'payout' ? 'Выплаты сотрудникам видят директор и бухгалтерия' : 'Этот клиент закреплён за другим менеджером', { code: 'rights' });
     return f.call(this, p, user);
   }
 
@@ -355,7 +356,7 @@ const ACT = {
         if (!docs.length && o.solve !== 'disc') return { open: { kind, base: { kind: 'claim', id: o.id } } };
         if (!docs.length) {      // скидку программа оформляет сама; провести может бухгалтер или директор
           const s = eng.get('shipment', o.shipment), x = defaults('offset', eng, user); FROM['claim>offset'](x, o, eng); if (s) x.vat = s.vat; const p = can(user, 'offset', 'p'), d = eng.save('offset', x, { user, post: p });
-          if (!p) { tell(eng, 'offset', d, `Проведите скидку по рекламации ${o.no}: ${money(o.sum)}, ${eng.name('partner', o.partner)}`, { user, to: eng.list('user', u => u.role === 'accountant' && !u.off).map(u => u.id), auto: true }); return { warn: `Скидку ${money(o.sum)} отправили бухгалтеру: ${docTitle('offset', d)}. Когда её проведут, рекламацию можно будет закрыть.` }; }
+          if (!p) { tell(eng, 'offset', d, `Проведите скидку по рекламации ${o.no}: ${money(o.sum)}, ${eng.name('partner', o.partner)}`, { user, to: eng.list('user', u => baseOf(u) === 'accountant' && !u.off).map(u => u.id), auto: true }); return { warn: `Скидку ${money(o.sum)} отправили бухгалтеру: ${docTitle('offset', d)}. Когда её проведут, рекламацию можно будет закрыть.` }; }
         } else if (!docs.some(x => x.posted)) fail(`${what}: документ ещё не проведён — ${docs.map(x => docTitle(kind, x)).join(', ')}`);
       }
       return eng.patch('claim', o.id, { state: 'done', closed: today() }, { user, action: 'state' });
@@ -372,7 +373,7 @@ const ACT = {
     },
   },
   payout: {
-    approve: (o, a, eng, user) => { tell(eng, 'payout', o, `Платёж ${o.no} на ${money(o.sum)} согласован`, { user, to: [o._by, ...eng.list('user', u => u.role === 'accountant').map(u => u.id)], auto: true }); return eng.patch('payout', o.id, { state: 'ok' }, { user, action: 'state' }); },
+    approve: (o, a, eng, user) => { tell(eng, 'payout', o, `Платёж ${o.no} на ${money(o.sum)} согласован`, { user, to: [o._by, ...eng.list('user', u => baseOf(u) === 'accountant').map(u => u.id)], auto: true }); return eng.patch('payout', o.id, { state: 'ok' }, { user, action: 'state' }); },
     reject: (o, a, eng, user) => { if (o.posted) fail('Платёж уже проведён'); tell(eng, 'payout', o, `Платёж ${o.no} отклонён${a.text ? ': ' + String(a.text).slice(0, 500) : ''}`, { user, to: [o._by], auto: true }); return eng.patch('payout', o.id, { state: 'no' }, { user, action: 'state' }); },
     again: (o, a, eng, user) => eng.patch('payout', o.id, { state: 'req' }, { user, action: 'state' }),
   },
@@ -445,7 +446,7 @@ const PANEL = {
     return r;
   },
   claim(o, e, user) {
-    const r = [], cost = claimCost(e, o), docs = e.linked('claim', o.id).filter(x => can(user, x.kind) && !closed(user, x.kind, x.o)), late = claimOpen(o) && o.due && o.due < today();
+    const r = [], cost = claimCost(e, o), docs = e.linked('claim', o.id).filter(x => can(user, x.kind) && !closed(user, x.kind, x.o, e)), late = claimOpen(o) && o.due && o.due < today();
     if (late) r.push({ title: 'Срок ответа прошёл', tone: 'warn', note: `Обещали ответить до ${fdate(o.due)}` });
     r.push(...lotPan(o, e, user, 'claim')); if (sees(user, 'cost') && docs.length) r.push({ title: 'Во что обошлась', rows: [row('Без НДС', cost, 'm')] });
     r.push(...links('Что сделали', docs, x => ({ kind: x.kind, id: x.o.id, text: docTitle(x.kind, x.o), sub: sumOf(x.kind, x.o), ...(KINDS[x.kind].stateField ? { state: [x.kind, x.o[KINDS[x.kind].stateField]] } : {}) })));
@@ -523,7 +524,7 @@ const API = {
     let rows = [];
     const src = where.partner ? e.linked('partner', where.partner, kind) : e.all(kind);
     for (const o of src) {
-      if (!!o._del !== !!del || closed(user, kind, o)) continue;
+      if (!!o._del !== !!del || closed(user, kind, o, e)) continue;
       if (kind === 'org') continue;
       if (from && o.date < from) continue; if (to && o.date > to) continue;
       if (mine && (o.manager ?? o.who) !== user.id) continue;
@@ -554,7 +555,7 @@ const API = {
   texts({ kind, id }, user) { need(user, kind); const o = this.eng.get(kind, id); if (!o || o._del) fail('Запись не найдена'); return messagesFor(this.eng, kind, o, user); },
   /** Отметка в карточке, что клиенту написали: чтобы не писали дважды. */
   texted({ kind, id, label, text }, user) {
-    need(user, kind); const e = this.eng, o = e.get(kind, id); if (!o || !canWrite(kind)) fail('Запись не найдена'); if (user.role === 'viewer') return { ok: true }; const what = String(label || 'сообщение').slice(0, 80), body = String(text || '').trim().slice(0, 900);
+    need(user, kind); const e = this.eng, o = e.get(kind, id); if (!o || !canWrite(kind)) fail('Запись не найдена'); if (baseOf(user) === 'viewer') return { ok: true }; const what = String(label || 'сообщение').slice(0, 80), body = String(text || '').trim().slice(0, 900);
     if (kind === 'deal' && can(user, 'deal', 'w')) e.patch('deal', o.id, { log: logAdd(o, user, 'wa', what) }, { user }); else e.save('note', { of: kind + ':' + o.id, text: `Написали в WhatsApp: ${what}\n${body}`, to: [], at: [], seen: [], auto: false }, { user, trusted: true, action: 'note' });
     return { ok: true };
   },
@@ -572,7 +573,7 @@ const API = {
     need(user, kind);
     const e = this.eng, tokens = norm(q).split(' ').filter(Boolean).map(x => /^[\d+()-]{4,}$/.test(x) ? digits(x) || x : x), F = Object.entries(filter).filter(([, v]) => v != null && v !== '');
     const src = filter.partner ? e.linked('partner', filter.partner, kind) : e.all(kind), rows = [];
-    for (const o of src) { if (o._del || o.off || o.closed || closed(user, kind, o)) continue; if (!F.every(([k, v]) => Array.isArray(v) ? v.includes(o[k]) : o[k] === v)) continue; if (tokens.length && !this.match(kind, o, tokens)) continue; rows.push(o); }
+    for (const o of src) { if (o._del || o.off || o.closed || closed(user, kind, o, e)) continue; if (!F.every(([k, v]) => Array.isArray(v) ? v.includes(o[k]) : o[k] === v)) continue; if (tokens.length && !this.match(kind, o, tokens)) continue; rows.push(o); }
     const doc = KINDS[kind].type === 'doc';
     rows.sort((a, b) => doc ? (a.date < b.date ? 1 : a.date > b.date ? -1 : (a.no < b.no ? 1 : -1)) : cmp(titleOf(kind, a), titleOf(kind, b)));
     return { total: rows.length, rows: rows.slice(0, limit).map(o => ({ id: o.id, name: this.refName(kind, o.id), sub: SUB[kind]?.(o, e, user) || '' })) };
@@ -616,14 +617,16 @@ const API = {
     const out = [], seen = new Set();
     const up = (k, x) => { const r = []; for (const [f, F] of Object.entries(KINDS[k].fields)) if (F.t === 'r' && KINDS[F.ref].type === 'doc' && x[f]) { const y = e.get(F.ref, x[f]); if (y) r.push({ kind: F.ref, o: y }); } return r; };
     let root = { kind, o }; for (let i = 0; i < 6; i++) { const u = up(root.kind, root.o)[0]; if (!u) break; root = u; }
-    const walk = (k, x, d) => { const key = k + ':' + x.id; if (seen.has(key) || d > 6 || out.length > 200) return; seen.add(key); if (can(user, k) && !closed(user, k, x)) out.push({ kind: k, id: x.id, depth: d, text: docTitle(k, x), sub: sumOf(k, x), posted: KINDS[k].posts ? x.posted : null, state: KINDS[k].stateField ? [k, x[KINDS[k].stateField]] : null, cur: k === kind && x.id === id }); const kids = e.linked(k, x.id).filter(y => KINDS[y.kind].type === 'doc').sort((a, b) => a.o.date < b.o.date ? -1 : a.o.date > b.o.date ? 1 : a.o._at < b.o._at ? -1 : 1); for (const y of kids) walk(y.kind, y.o, d + 1); };
+    const walk = (k, x, d) => { const key = k + ':' + x.id; if (seen.has(key) || d > 6 || out.length > 200) return; seen.add(key); if (can(user, k) && !closed(user, k, x, e)) out.push({ kind: k, id: x.id, depth: d, text: docTitle(k, x), sub: sumOf(k, x), posted: KINDS[k].posts ? x.posted : null, state: KINDS[k].stateField ? [k, x[KINDS[k].stateField]] : null, cur: k === kind && x.id === id }); const kids = e.linked(k, x.id).filter(y => KINDS[y.kind].type === 'doc').sort((a, b) => a.o.date < b.o.date ? -1 : a.o.date > b.o.date ? 1 : a.o._at < b.o._at ? -1 : 1); for (const y of kids) walk(y.kind, y.o, d + 1); };
     walk(root.kind, root.o, 0); if (!seen.has(kind + ':' + id)) walk(kind, o, 0);
     return { rows: out };
   },
   report({ name, params }, user) {
     if (!has(REPORTS, name)) fail('Нет такого отчёта'); const R = REPORTS[name]; if (!canReport(user, name)) fail('Нет доступа к этому отчёту', { code: 'rights' });
-    this.eng.ledger.ensure();
-    return { name, title: R.title, about: R.about, ...R.run(this.eng, params || {}, user, this) };
+    this.eng.ledger.ensure(); let p = params || {};
+    // «только свои клиенты»: отбор по менеджеру ставится сам, чужой клиент закрыт
+    if (ownOnly(user)) { if (BYMANAGER.includes(name)) p = { ...p, manager: user.id }; if (p.partner && closed(user, 'partner', this.eng.get('partner', p.partner), this.eng)) fail('Этот клиент закреплён за другим менеджером', { code: 'rights' }); }
+    return { name, title: R.title, about: R.about, ...R.run(this.eng, p, user, this) };
   },
   search({ q }, user) {
     const t = norm(q); if (t.length < 2) return { rows: [] };
@@ -642,11 +645,14 @@ const API = {
   },
   viewdel({ id }, user) { const v = this.eng._need('view', id); if (v._by !== user.id && !isBoss(user)) fail('Это чужой отчёт', { code: 'rights' }); this.eng.remove('view', id, { user }); return { ok: true }; },
   /** Обсуждение, файлы, уведомления. */
+  /** Права ролей (roles.js). */
+  rightsave(p, user) { return ROLE_API.rightsave.call(this, p, user); },
+  rightdel(p, user) { return ROLE_API.rightdel.call(this, p, user); },
   ...Object.fromEntries(Object.entries(TALK_API).map(([k, f]) => [k, function (p, user) { return f.call(this, p, user, need); }])),
   /** Похожие контрагенты и их объединение. */
   dupes(p, user) { need(user, 'partner', 'd'); return { groups: dupeCards(this.eng, dupGroups(this.eng)) }; },
   merge({ kind = 'partner', from, to, force }, user) {
-    if (!has(KINDS, kind) || !MERGE.includes(kind)) fail('Этот справочник объединять нельзя'); need(user, kind, 'd'); if (!isBoss(user) && user.role !== 'accountant') fail('Объединяет карточки руководитель или бухгалтер', { code: 'rights' });
+    if (!has(KINDS, kind) || !MERGE.includes(kind)) fail('Этот справочник объединять нельзя'); need(user, kind, 'd'); if (!isBoss(user) && baseOf(user) !== 'accountant') fail('Объединяет карточки руководитель или бухгалтер', { code: 'rights' });
     const ids = [].concat(from || []).filter(x => x !== to); if (!ids.length) fail('Выберите, что присоединить'); let docs = 0, name = '';
     for (const id of ids) { const r = merge(this.eng, kind, id, to, { user, force }); docs += r.docs; name = r.name; } return { docs, name };
   },

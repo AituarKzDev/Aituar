@@ -1,6 +1,7 @@
 // Связь экранов с данными. На заводе — по сети с сервером; в демо — всё прямо в браузере.
 import { UserError, setToday, today, nowISO, binOk, uid } from '../core/util.js';
 import { LOOKUPS } from '../core/schema.js';
+import { applyRights } from '../core/rights.js';
 import { local, later } from './dom.js';
 
 const subs = new Map();
@@ -76,7 +77,7 @@ export async function call(m, p, key) { const r = await T.call(m, p, key); if (r
 export const work = (name, p) => call('work', { name, ...p });
 
 export async function boot() {
-  const b = await call('boot'); setToday(b.today);
+  const b = await call('boot'); setToday(b.today); applyRights(b.org?.rights);
   Object.assign(S, { user: b.user, org: b.org || {}, look: b.look, prices: b.prices, info: b });
   for (const k of LOOKUPS) S.maps[k] = new Map((b.look[k] || []).map(o => [o.id, o]));
   S.cards.clear(); return b;

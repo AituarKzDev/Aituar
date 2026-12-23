@@ -22,7 +22,7 @@ async function start() {
   const again = async () => { T.stop(); unmount(); put(host, spinner()); await start(); }, demo = S.mode === 'demo';
   mount(host, {
     password: !demo && changePass, logout: !demo && (async () => { if (!(await closeAll())) return; try { await T.raw('logout'); await again(); } catch (e) { oops(e); } }),
-    roles: () => demo ? ['-', { head: 'Посмотреть глазами сотрудника' }, ...T.users.map(u => ({ label: ROLES[u.role].name, sub: u.name, ic: 'person', on: u.id === S.user.id, run: async () => { await T.raw('be', { id: u.id }); location.hash = ''; await again(); } }))] : S.org.demo && S.user.role === 'admin' ? [{ label: 'Закончить с примером, начать свой завод', ic: 'factory', run: startClean }] : [],
+    roles: () => demo ? ['-', { head: 'Посмотреть глазами сотрудника' }, ...T.users.map(u => ({ label: (ROLES[u.role]?.name || ''), sub: u.name, ic: 'person', on: u.id === S.user.id, run: async () => { await T.raw('be', { id: u.id }); location.hash = ''; await again(); } }))] : S.org.demo && S.user.role === 'admin' ? [{ label: 'Закончить с примером, начать свой завод', ic: 'factory', run: startClean }] : [],
     reset: demo && (async () => { if (await ask('Вернуть демо к началу?', 'Всё, что вы здесь создали и изменили, пропадёт.', 'Вернуть')) { forget(); T.raw('reset'); } }),
   });
   T.live(); if (demo && T.full) toast('В памяти браузера кончилось место: новые изменения не переживут обновление страницы', 'warn');

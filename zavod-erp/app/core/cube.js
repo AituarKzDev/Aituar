@@ -1,7 +1,7 @@
 // Конструктор отчётов: любые показатели в любых разрезах. Источник → строки, колонки, отбор, показатели; щелчок по строке показывает документы.
 import { r2, r3, sum, cmp, today, monthOf, monthStart, weekStart, quarterStart, addDays, weekday, fdate, fday, fmonth, fmonthSh, fquarter, DAYS_SH, fail } from './util.js';
 import { KINDS, HOW, DEPTS, CLAIMS, CAUSES, SOLVES, docTitle, itemAcc } from './schema.js';
-import { can, canReport, sees } from './rights.js';
+import { can, canReport, sees, ownOnly } from './rights.js';
 import { OVER, HELD } from './pay.js';
 import { period, headOf, mgrOf } from './kit.js';
 import { claimCost } from './reports-ops.js';
@@ -130,7 +130,7 @@ export const SAMPLES = [
   ['Простои по оборудованию и причинам', { src: 'downs', rows: ['eq', 'why'], meas: ['hours', 'docs'] }], ['Откуда приходят заказы', { src: 'deals', rows: ['source', 'manager'], meas: ['docs', 'won', 'conv', 'sum'] }], ['Зарплата по подразделениям', { src: 'pay', rows: ['dept', 'employee'], col: 'month', meas: ['full'] }],
 ];
 
-export const allowed = (user, src) => { const C = Object.hasOwn(CUBES, src) ? CUBES[src] : null; return !!C && canReport(user, C.right) && (!C.need || sees(user, C.need)); };
+export const allowed = (user, src) => { const C = Object.hasOwn(CUBES, src) ? CUBES[src] : null; return !!C && canReport(user, C.right) && (!C.need || sees(user, C.need)) && !(ownOnly(user) && C.dims.partner && !C.dims.manager); };
 const dimOf = (C, k) => Object.hasOwn(TIME, k) ? { ...TIME[k], t: 't' } : Object.hasOwn(C.dims, k) ? C.dims[k] : null;
 /** Привести настройки к допустимым: лишнее и закрытое правами убирается. */
 export function tidy(spec, user) {
@@ -146,7 +146,8 @@ const key = (dim, id, f) => String((Object.hasOwn(TIME, id) ? dim.of(f.d) : f[id
 const label = (e, dim, k, sh) => k === '' ? 'Не указано' : dim.t === 't' ? (sh && dim.sh ? dim.sh(k) : dim.name(k)) : dim.t === 'r' ? dim.extra?.[k] || (KINDS[dim.ref].type === 'doc' ? (e.get(dim.ref, k) ? docTitle(dim.ref, e.get(dim.ref, k)) : '—') : e.name(dim.ref, k) || '—') : dim.t === 'e' ? dim.opts.find(x => x[0] === k)?.[1] || k : dim.name(e, k);
 function take(e, s, user, path = []) {
   const C = CUBES[s.src], pr = period(s, 'year'), want = Object.entries(s.filt).map(([k, v]) => [dimOf(C, k), k, new Set(v)]), at = path.map(([k, v]) => [dimOf(C, k), k, new Set([].concat(v))]), all = e.memo('cube.' + s.src, () => C.rows(e));
-  return all.filter(f => f.d >= pr.from && f.d <= pr.to && want.every(([d, k, v]) => v.has(key(d, k, f))) && at.every(([d, k, v]) => v.has(key(d, k, f))));
+  const mine = ownOnly(user) && C.dims.manager; // чужих клиентов эта роль не видит и в сводных отчётах
+  return all.filter(f => (!mine || f.manager === user.id) && f.d >= pr.from && f.d <= pr.to && want.every(([d, k, v]) => v.has(key(d, k, f))) && at.every(([d, k, v]) => v.has(key(d, k, f))));
 }
 /** Какие поля складывать и что считать по штукам для выбранных показателей. */
 function plan(C, meas) { const sums = new Set(), uniq = new Map(); const need = m => { const x = C.meas[m]; if (x.uniq) uniq.set(m, x.uniq); else if (x.uses) { x.uses.forEach(u => sums.add(u)); if (x.needs) need(x.needs); } else sums.add(m); }; meas.forEach(need); return { sums: [...sums], uniq: [...uniq] }; }

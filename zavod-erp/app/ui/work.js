@@ -11,7 +11,7 @@ import { writeTo } from './message.js';
 import { readText, pickFile, saveText, saveTable } from './xlsx.js';
 import { SOURCES } from '../core/schema.js';
 import { calc, defaults, listPrice, isM3 } from '../core/rules.js';
-import { can, isBoss } from '../core/rights.js';
+import { can, isBoss, baseOf } from '../core/rights.js';
 import { today, addDays, monthOf, weekStart, weekday, DAYS_SH, fday, fdate, fdt, fmt, money, short, qty, sum, r2, r3, phone, phoneKey, plural, count, clone } from '../core/util.js';
 
 /** Общая рамка: заголовок, кнопки, загрузка, обновление при изменениях. */
@@ -52,7 +52,7 @@ async function checklist(el, notice) {
 
 // ————— воронка —————
 async function funnel(tab) {
-  const w = can(S.user, 'deal', 'w'), st = { mine: local.get('fun', S.user.role === 'sales'), manager: null }, tools = h('div.row');
+  const w = can(S.user, 'deal', 'w'), st = { mine: local.get('fun', baseOf(S.user) === 'sales'), manager: null }, tools = h('div.row');
   const draw = () => { const b = h('button', { type: 'button', class: 'pill' + (st.manager ? ' on' : ''), onclick: () => pickPop(b, { t: 'r', ref: 'user', label: 'Менеджер' }, v => { st.manager = v; st.mine = false; draw(); run(); }, { value: st.manager }) }, st.manager ? nameOf('user', st.manager) : 'Все менеджеры', icon('down')); put(tools, pill('Только мои', st.mine, () => { st.mine = !st.mine; st.manager = null; local.set('fun', st.mine); draw(); run(); }), b, w && btn('Быстрая заявка', quick, { ic: 'phone', cls: 'main' })); };
   const move = async (d, stage) => {
     if (d.stage === stage) return;

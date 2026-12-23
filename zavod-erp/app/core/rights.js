@@ -36,11 +36,52 @@ export const ROLES = {
   },
   viewer: { name: 'Только просмотр', about: 'Видит документы и отчёты без себестоимости и зарплаты, ничего не меняет', can: { ...g([ALL, 'r']), salary: '', opening: '', tabel: '', budget: '' }, see: [], reports: ['sales', 'stock', 'moves', 'output', 'portfolio', 'autoclaves', 'top10'] },
 };
-KINDS.user.fields.role.opts = Object.entries(ROLES).map(([k, x]) => [k, x.name]);
+// ————— настройка прав: стандартные роли + то, что изменил администратор (org.rights) —————
+const copy = x => JSON.parse(JSON.stringify(x)), STD = copy(ROLES);
+/** Директора и администратора не урезать: иначе программу можно закрыть от самих себя. */
+export const FIXED = ['admin', 'director'];
+export const stdRole = k => STD[k] || null;
+/** Разделы, доступ к которым настраивается. Пользователей меняет только администратор, настройки завода — ещё и директор. */
+export const AREAS = [
+  ['Продажи', cat('deal order contract partner price claim')], ['Склад и отгрузка', cat('shipment return palret inventory transfer writeoff vehicle warehouse')],
+  ['Производство', cat('plan batch load output lab downtime repair meter recipe equipment')], ['Снабжение', cat('purchase receipt')], ['Деньги', cat('payin payout cashmove advrep offset account article')],
+  ['Зарплата и кадры', cat('salary tabel employee')], ['Учёт', cat('budget asset opening')], ['Общее', cat('item task')],
+];
+export const AREA_KINDS = AREAS.flatMap(x => x[1]);
+/** Права в одном виде: порядок «видеть, менять, проводить, удалять»; без «видеть» остального не бывает. */
+export const ops = (kind, v) => { const s = ['r', 'w', KINDS[kind]?.posts ? 'p' : '', 'd'].filter(x => x && String(v || '').includes(x)).join(''); return s && !s.includes('r') ? 'r' + s : s; };
+/** Роли с учётом настройки. Хранятся только отличия, поэтому новые разделы следующих версий получают права сами. */
+export function rolesOf(over) {
+  const out = copy(STD);
+  for (const [k, x] of Object.entries(over || {})) {
+    if (FIXED.includes(k) || !x) continue; const b = STD[k] || (x.base !== 'admin' && STD[x.base]); if (!b) continue;
+    out[k] = { ...copy(b), ...(STD[k] ? {} : { name: x.name || 'Роль', about: x.about || b.about, base: x.base }), can: { ...b.can, ...x.can }, see: Object.keys({ cost: 1, salary: 1 }).filter(m => x.see?.[m] ?? b.see.includes(m)), rep: x.reports || {}, own: !!x.own };
+  }
+  return out;
+}
+/** Применить права завода. Зовут движок (загрузка и запись настроек) и браузер (вход и обновление). */
+export function applyRights(over) {
+  const now = rolesOf(over); for (const k of Object.keys(ROLES)) if (!now[k]) delete ROLES[k]; Object.assign(ROLES, now);
+  KINDS.user.fields.role.opts = Object.entries(ROLES).map(([k, x]) => [k, x.name]);
+}
+applyRights();
 
 export const can = (user, kind, op = 'r') => !!ROLES[user?.role]?.can[kind]?.includes(op);
 export const sees = (user, mask) => !mask || !!ROLES[user?.role]?.see.includes(mask);
-/** Записи, закрытые внутри доступного раздела: выплаты людям и налоги с зарплаты видят только те, кому видна зарплата, и тот, кто сам завёл платёж. */
-export const closed = (user, kind, o) => kind === 'payout' && !!o && !sees(user, 'salary') && o._by !== user?.id && !!(o.staff?.length || o.salary || o.acc === '3350' || o.acc === '3190' || (o.employee && o.acc !== '1250'));
-export const canReport = (user, name) => { const r = ROLES[user?.role]?.reports; return r === '*' || !!r?.includes(name); };
-export const isBoss = user => ['admin', 'director'].includes(user?.role);
+/** Стандартная роль, от которой сделана своя. */
+export const baseOf = user => ROLES[user?.role]?.base || user?.role;
+export const isBoss = user => FIXED.includes(baseOf(user));
+/** Роль видит только своих клиентов. */
+export const ownOnly = user => !!ROLES[user?.role]?.own;
+const BYCLIENT = cat('partner contract deal order shipment return palret claim payin offset');
+/** Чужое для роли «только свои клиенты»: у записи или у клиента есть менеджер, и это другой человек. */
+function foreign(user, kind, o, eng) {
+  if (!ownOnly(user) || !BYCLIENT.includes(kind)) return false;
+  const p = kind === 'partner' ? o : eng?.get('partner', o.partner); if (p?.role === 'supplier') return false;
+  const who = [o.manager, p?.manager, eng?.get('order', o.order)?.manager].filter(Boolean); return who.length > 0 && !who.includes(user.id) && o._by !== user.id;
+}
+/** Записи, закрытые внутри доступного раздела: выплаты людям и налоги с зарплаты видят только те, кому видна зарплата, и тот, кто сам завёл платёж; чужих клиентов — роль «только свои». */
+export const closed = (user, kind, o, eng) => !!o && ((kind === 'payout' && !sees(user, 'salary') && o._by !== user?.id && !!(o.staff?.length || o.salary || o.acc === '3350' || o.acc === '3190' || (o.employee && o.acc !== '1250'))) || foreign(user, kind, o, eng));
+/** Отчёты со сведениями о клиентах. Роли «только свои» доступны те, где есть отбор по менеджеру, — он ставится сам. */
+export const BYMANAGER = cat('sales debts funnel portfolio clients'), ALLCLIENTS = cat('top10 abc pallets trips claims lots cash payplan entries tb vat balance check moves');
+export const canReport = (user, name) => { const r = ROLES[user?.role]; return !!r && (r.rep?.[name] ?? (r.reports === '*' || r.reports.includes(name))) && !(r.own && ALLCLIENTS.includes(name)); };

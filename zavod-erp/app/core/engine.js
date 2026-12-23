@@ -4,7 +4,7 @@ import { uid, nowISO, today, parseNum, parseDate, isDate, rnd, r2, r3, clone, fa
 import { KINDS, DOCS, LOOKUPS, titleOf, docTitle, optLabel, itemAcc } from './schema.js';
 import { calc, defaults, vatOn, listPrice } from './rules.js';
 import { Ledger, settle, owes } from './ledger.js';
-import { isBoss } from './rights.js';
+import { isBoss, applyRights } from './rights.js';
 import { yearBefore } from './pay.js';
 import { lineName } from './budget.js';
 
@@ -25,7 +25,7 @@ export class Engine {
     this.version = 1; this.cache = new Map();
     this.ledger = new Ledger(this);
     this.bulk = false; this.txn = null;
-    this.onChange = null;
+    this.onChange = null; applyRights();
   }
 
   // ————— чтение —————
@@ -62,7 +62,7 @@ export class Engine {
     const key = kind + ':' + o.id;
     if (KINDS[kind].sys) { if (prev && prev.of !== o.of) this.talk.get(prev.of)?.delete(key); let s = this.talk.get(o.of); if (!s) this.talk.set(o.of, s = new Set()); s.add(key); this.data[kind].set(o.id, o); return; }
     if (prev) { for (const r of this._refs(kind, prev)) this.back.get(r)?.delete(key); if (prev.posted) this.pm.get(monthOf(prev.date))?.delete(key); }
-    this.data[kind].set(o.id, o);
+    this.data[kind].set(o.id, o); if (kind === 'org') applyRights(o.rights);
     for (const r of this._refs(kind, o)) { let s = this.back.get(r); if (!s) this.back.set(r, s = new Set()); s.add(key); }
     if (o.posted && !o._del) { const m = monthOf(o.date); let p = this.pm.get(m); if (!p) this.pm.set(m, p = new Map()); p.set(key, { kind, o }); }
     if (o.no) { const n = Number(String(o.no).split('-').pop()); if (n > (this.seq[kind] || 0)) this.seq[kind] = n; }
@@ -73,7 +73,7 @@ export class Engine {
     if (KINDS[kind].sys) { this.talk.get(o.of)?.delete(key); this.data[kind].delete(id); return; }
     for (const r of this._refs(kind, o)) this.back.get(r)?.delete(key);
     if (o.posted) this.pm.get(monthOf(o.date))?.delete(key);
-    this.data[kind].delete(id); this.version++;
+    this.data[kind].delete(id); this.version++; if (kind === 'org') applyRights();
   }
   /** Загрузка готовых объектов из базы. */
   load(rows, over) {
@@ -321,7 +321,7 @@ export class Engine {
   diff(kind, o, prev) {
     const K = KINDS[kind], r = [];
     if (!prev) return r;
-    for (const [k, F] of [...Object.entries(K.fields), ...this.extra(kind).map(x => [x.key, x])]) if (!F.hide && JSON.stringify(o[k] ?? null) !== JSON.stringify(prev[k] ?? null)) r.push({ f: F.label, a: this.show(F, prev[k]), b: this.show(F, o[k]), ...(F.mask ? { m: F.mask } : {}) });
+    for (const [k, F] of [...Object.entries(K.fields), ...this.extra(kind).map(x => [x.key, x])]) if (!F.hide && JSON.stringify(o[k] ?? null) !== JSON.stringify(prev[k] ?? null)) F.diff ? r.push(...F.diff(o[k], prev[k])) : r.push({ f: F.label, a: this.show(F, prev[k]), b: this.show(F, o[k]), ...(F.mask ? { m: F.mask } : {}) });
     for (const [t, T] of Object.entries(K.tables)) if (JSON.stringify(o[t] || []) !== JSON.stringify(prev[t] || [])) r.push(...this._rows(T, prev[t], o[t]));
     return r.length > 60 ? [...r.slice(0, 60), { f: 'Ещё изменений', a: '', b: String(r.length - 60) }] : r;
   }

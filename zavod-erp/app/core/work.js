@@ -2,7 +2,7 @@
 import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, plural, monthOf, monthStart, monthEnd, addMonths, fmonth, digits, orgKey, parseNum, parseDate, count, iikOk } from './util.js';
 import { STAGES, KINDS, optLabel } from './schema.js';
 import { needFor } from './rules.js';
-import { can, sees, closed, canReport, isBoss } from './rights.js';
+import { can, sees, closed, canReport, isBoss, baseOf, ownOnly } from './rights.js';
 import { remaining, nextService } from './service.js';
 import { closeSteps, lockMonth } from './close.js';
 import { runChecks } from './check.js';
@@ -22,7 +22,7 @@ export class Work {
   // ————— главная: что важно сегодня именно этому человеку —————
   home(user) {
     const e = this.eng, L = e.ledger.ensure(), t = today(), tiles = [], todo = [], blocks = [];
-    const mineOnly = user.role === 'sales', my = o => !mineOnly || (o.manager ?? o.who) === user.id;
+    const mineOnly = baseOf(user) === 'sales' || ownOnly(user), my = o => !mineOnly || (o.manager ?? o.who) === user.id;
     const tile = (label, v, tt, o = {}) => tiles.push({ label, v, t: tt, ...o });
     const add = (tone, text, sub, open) => todo.push({ tone, text, sub, open });
     const who = id => e.name('partner', id);
@@ -46,7 +46,7 @@ export class Work {
     if (can(user, 'shipment')) {
       const sh = e.list('shipment', s => s.date === t && s.state !== 'cancel');
       tile('Отгрузка сегодня', sum(sh, s => s.vol), 'n', { unit: 'м³', sub: `уехало ${sh.filter(s => s.posted).length} из ${sh.length} машин`, open: { work: 'ship' } });
-      if (can(user, 'shipment', 'w')) for (const s of e.list('shipment', s => !s.posted && s.state !== 'cancel' && s.date < t)) add('warn', `Не закрыта отгрузка: ${who(s.partner)}`, `${s.no} от ${fdate(s.date)}`, { kind: 'shipment', id: s.id });
+      if (can(user, 'shipment', 'w')) for (const s of e.list('shipment', s => !s.posted && s.state !== 'cancel' && s.date < t && !closed(user, 'shipment', s, e))) add('warn', `Не закрыта отгрузка: ${who(s.partner)}`, `${s.no} от ${fdate(s.date)}`, { kind: 'shipment', id: s.id });
     }
     if (canReport(user, 'debts')) {
       let debt = 0, over = 0; const worst = [];
@@ -116,11 +116,11 @@ export class Work {
     const e = this.eng, t = today(), from = addDays(t, -30);
     const stages = STAGES.map(([id, label, tone]) => ({ id, label, tone: tone || '', n: 0, sum: 0, deals: [] }));
     for (const d of e.all('deal')) {
-      if (d._del || (manager && d.manager !== manager) || (mine && d.manager !== user.id)) continue;
-      const closed = ['won', 'lost'].includes(d.stage);
-      if (closed && d.date < from && String(d._upd || '').slice(0, 10) < from) continue;
+      if (d._del || (manager && d.manager !== manager) || (mine && d.manager !== user.id) || closed(user, 'deal', d, e)) continue;
+      const over = ['won', 'lost'].includes(d.stage);
+      if (over && d.date < from && String(d._upd || '').slice(0, 10) < from) continue;
       const s = stages.find(x => x.id === d.stage); s.n++; s.sum = r2(s.sum + (d.total || 0));
-      s.deals.push({ id: d.id, rev: d.rev, no: d.no, date: d.date, title: e.name('partner', d.partner) || d.contact || d.phone || 'Без имени', phone: d.phone || e.get('partner', d.partner)?.phone || '', total: d.total || 0, vol: d.vol || 0, next: d.next, step: d.step, manager: e.name('user', d.manager), late: !closed && !!d.next && d.next < t, now: !closed && d.next === t, idle: !closed && !d.next });
+      s.deals.push({ id: d.id, rev: d.rev, no: d.no, date: d.date, title: e.name('partner', d.partner) || d.contact || d.phone || 'Без имени', phone: d.phone || e.get('partner', d.partner)?.phone || '', total: d.total || 0, vol: d.vol || 0, next: d.next, step: d.step, manager: e.name('user', d.manager), late: !over && !!d.next && d.next < t, now: !over && d.next === t, idle: !over && !d.next });
     }
     for (const s of stages) s.deals.sort((a, b) => (b.late - a.late) || (b.now - a.now) || cmp(a.next, b.next) || cmp(b.date, a.date));
     return { stages, today: t };
@@ -195,12 +195,12 @@ export class Work {
   }
 
   // ————— отгрузка: доска на день и заказы, готовые к отгрузке —————
-  ship({ date } = {}) {
+  ship({ date } = {}, user) {
     const e = this.eng, t = today(), L = e.ledger.ensure(), st = e.stockNow(); date = isDate(date) ? date : t;
     const text = l => `${l.item === 'deliv' ? 'Доставка' : e.name('item', l.item)} — ${qty(l.qty)} ${e.get('item', l.item)?.unit || ''}`;
     const cols = { plan: [], load: [], done: [] };
     for (const s of e.all('shipment')) {
-      if (s._del || s.state === 'cancel') continue;
+      if (s._del || s.state === 'cancel' || closed(user, 'shipment', s, e)) continue;
       const late = !s.posted && s.date < date && date === t;
       if (s.date !== date && !late) continue;
       const short = s.posted ? [] : s.lines.filter(l => e.get('item', l.item)?.type !== 'service' && L.qtyOn(l.item, s.wh) + 0.0005 < l.qty).map(l => e.name('item', l.item));
@@ -209,7 +209,7 @@ export class Work {
     for (const k of Object.keys(cols)) cols[k].sort((a, b) => cmp(a.date, b.date) || cmp(a.time, b.time) || cmp(a.no, b.no));
     const ready = [];
     for (const o of e.all('order')) {
-      if (o._del || o.state !== 'work') continue;
+      if (o._del || o.state !== 'work' || closed(user, 'order', o, e)) continue;
       const rem = remaining(o, e, true); if (!rem.length) continue;
       const sh = e.shipped(o.id);
       ready.push({ id: o.id, no: o.no, partner: e.name('partner', o.partner), ship: o.ship, how: o.how, object: o.object, vol: r3(sum(rem, l => e.get('item', l.item)?.type === 'product' ? l.qty : 0)), lines: rem.map(text), late: o.ship < t, stockOk: rem.every(l => e.get('item', l.item)?.type === 'service' || (st.get(l.item)?.have || 0) + 0.0005 >= l.qty), block: e.creditBlock(o.partner, o.contract, r2(Math.max(0, o.pay - sh.sum)), o.id) });
@@ -345,14 +345,14 @@ export class Work {
   // ————— реестр платежей: согласовать, собрать файл для банка, отметить оплату —————
   payreg({ account } = {}, user) {
     const e = this.eng, t = today(), accs = e.list('account', a => !a.off), main = accs.find(a => a.id === e.org?.acc) || accs[0] || null, cur = accs.find(a => a.id === account) || main;
-    const all = e.list('payout', o => !o.posted && ['req', 'ok'].includes(o.state) && !closed(user, 'payout', o)), of = o => accs.some(a => a.id === o.account) ? o.account : main?.id, bank = !!cur && cur.type !== 'cash';
+    const all = e.list('payout', o => !o.posted && ['req', 'ok'].includes(o.state) && !closed(user, 'payout', o, e)), of = o => accs.some(a => a.id === o.account) ? o.account : main?.id, bank = !!cur && cur.type !== 'cash';
     const rows = all.filter(o => of(o) === cur?.id).map(o => {
       const w = payee(e, o); return { id: o.id, no: o.no, state: o.state, due: o.due || o.date, late: !!o.due && o.due < t, sum: o.sum, name: w?.name || (o.staff?.length ? `Зарплата, ${count(o.staff.length, 'человек', 'человека', 'человек')}` : o.tax ? taxName(o.tax) : e.name('article', o.article)), sub: bank && w ? [w.iik, w.bank].filter(Boolean).join(', ') : '', purpose: o.purpose || '', article: e.name('article', o.article), knp: o.knp || '', doc: o.doc || '', sent: o.sent || null, list: needList(o) && (o.staff?.length || o.salary) ? 1 : 0, who: e.name('user', o.who), lacks: bank ? lacks(e, o) : [] };
     }).sort((a, b) => cmp(a.due, b.due) || cmp(a.no, b.no));
     return { accounts: accs.map(a => ({ id: a.id, name: a.name, bank: a.type !== 'cash', bal: this.svc.vcol('account', 'bal', a), n: all.filter(o => of(o) === a.id).length })), account: cur?.id || null, name: cur?.name || '', bank, iik: !!cur && iikOk(cur.iik) && !!cur.iik, bal: cur ? this.svc.vcol('account', 'bal', cur) : 0, rows, boss: isBoss(user), pay: can(user, 'payout', 'p'), learned: cur?.fmt?.on || null };
   }
   _pays(ids, user, state) {
-    const list = [...new Set(Array.isArray(ids) ? ids : [])].slice(0, 300).map(id => this.eng.get('payout', id)).filter(o => o && !o._del && !o.posted && !closed(user, 'payout', o)); if (!list.length) fail('Выберите платежи');
+    const list = [...new Set(Array.isArray(ids) ? ids : [])].slice(0, 300).map(id => this.eng.get('payout', id)).filter(o => o && !o._del && !o.posted && !closed(user, 'payout', o, this.eng)); if (!list.length) fail('Выберите платежи');
     const no = list.find(o => !state.includes(o.state)); if (no) fail(`Платёж ${no.no} ещё не согласован`); return list;
   }
   payapprove({ ids } = {}, user) {

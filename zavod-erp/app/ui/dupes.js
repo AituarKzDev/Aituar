@@ -3,6 +3,7 @@ import { h, put, btn, chip, toast, oops, ask, dialog, field, spinner, empty } fr
 import { call, newKey } from './api.js';
 import { editor } from './fields.js';
 import { KINDS } from '../core/schema.js';
+import { baseOf } from '../core/rights.js';
 import { fdate, money, count } from '../core/util.js';
 
 const ROLE = { client: 'клиент', supplier: 'поставщик', both: 'клиент и поставщик', other: 'другое' };
@@ -33,4 +34,4 @@ export async function dupesView(tab) {
   const load = async () => { try { const { groups } = await call('dupes'); put(body, groups.length ? [h('p.hint', `Найдено: ${count(groups.length, 'группа', 'группы', 'групп')}. Выберите главную карточку — остальные вольются в неё вместе с документами и долгами.`), groups.map(card)] : empty('Похожих карточек нет. Если дубль всё же есть, откройте нужного клиента и выберите «Ещё → Объединить с дублем».')); } catch (e) { put(body, empty(e.message)); } };
   put(tab.el, h('div.page.wide', h('div.bar', h('div', h('h1', 'Объединение дублей'), h('p.hint', 'Один клиент — одна карточка: тогда долги и продажи считаются верно')), h('div.grow')), body)); tab.refresh = load; await load();
 }
-export const canMerge = (user, kind) => ['admin', 'director', 'accountant'].includes(user?.role) && !!KINDS[kind];
+export const canMerge = (user, kind) => ['admin', 'director', 'accountant'].includes(baseOf(user)) && !!KINDS[kind];

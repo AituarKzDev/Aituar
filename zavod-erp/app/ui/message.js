@@ -3,8 +3,9 @@ import { h, toast, dialog, field, put } from './dom.js';
 import { S, call, newKey } from './api.js';
 import { phone, phoneKey } from '../core/util.js';
 import { greet, waLink, canWrite } from '../core/messages.js';
+import { baseOf } from '../core/rights.js';
 
-export const mayWrite = (kind, o) => canWrite(kind) && S.user.role !== 'viewer' && !o._del;
+export const mayWrite = (kind, o) => canWrite(kind) && baseOf(S.user) !== 'viewer' && !o._del;
 
 /** Скопировать текст. Буфер обмена браузер даёт не всегда — тогда копируем по-старому, через выделение. */
 export async function copyText(text, box) {

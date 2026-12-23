@@ -732,6 +732,39 @@ td.lv2{padding-left:48px!important}
 .demo-in button:hover{background:var(--hover);border-color:var(--ink3)}
 .demo-in b{display:block;font-size:13px}
 
+/* роли и права */
+.roles{display:grid;grid-template-columns:224px minmax(0,1fr);gap:30px;align-items:start}
+.roles>nav{display:flex;flex-direction:column;gap:3px;position:sticky;top:0}
+.roles>nav button{padding:8px 12px;border-radius:var(--r);line-height:1.3}
+.roles>nav button:hover{background:var(--hover)}
+.roles>nav b,.roles>nav small{display:block}
+.roles>nav b{font-weight:550}
+.roles>nav .on,.roles>nav .on:hover{background:var(--accent);color:var(--on-accent)}
+.roles>nav .on small{color:inherit}
+.role{display:flex;flex-direction:column;gap:18px;min-width:0;max-width:860px}
+.role>header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.role>header+.hint,.role>.whose{margin-top:-12px}
+.role>.whose{color:var(--ink2)}
+.sees{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px 22px;margin-top:10px}
+.sees .fld.check{padding-top:0}
+.sees .hint{display:block;margin-top:2px}
+.rights{width:100%;border-collapse:collapse}
+.rights th,.rights td{padding:0;border-bottom:1px solid var(--line);text-align:center}
+.rights thead th{width:104px;padding:6px 4px 8px;font-size:12px;font-weight:500;line-height:1.25;color:var(--ink2);vertical-align:bottom}
+.rights thead .i{display:block;width:17px;height:17px;margin:0 auto 3px}
+.rights thead span{display:block}
+.rights tbody th{padding:4px 10px 4px 0;font-weight:400;text-align:left}
+.rights tbody th .i{width:16px;height:16px;margin-right:9px;vertical-align:-3px;color:var(--ink3)}
+.rights .grp th{padding:20px 0 6px;font:600 14px/1.3 var(--head);border-bottom-color:var(--line2)}
+.rights td label{display:flex;align-items:center;justify-content:center;min-height:36px;cursor:pointer}
+.rights tr:not(.grp):hover th,.rights tr:not(.grp):hover td{background:var(--hover)}
+.rights .ch th span::after{content:"изменено";margin-left:9px;padding:1px 6px;border-radius:2px;background:var(--warn-b);color:var(--warn);font-size:11px;font-weight:550}
+.reps{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px 24px;margin-top:10px}
+.reps fieldset{min-width:0;margin:0;padding:0;border:0}
+.reps legend{padding:0 0 5px;font:600 14px/1.3 var(--head)}
+.reps label{display:flex;align-items:flex-start;gap:9px;padding:5px 0;cursor:pointer}
+.reps input{margin-top:1px}
+
 /* печатные листы */
 .dlg.paper{width:min(960px,calc(100vw - 24px))}
 .dlg.paper .dlg-body{background:var(--bg);padding:16px;align-items:center;container-type:normal}
@@ -840,6 +873,9 @@ table.p-tab .off{background:#e9e6e0;-webkit-print-color-adjust:exact;print-color
   .tile{flex-basis:calc(50% - 2px)}
   .tile{padding:10px 11px}.t-val{font-size:20px}
   .own li{grid-template-columns:1fr}.own .icon{margin:0}
+  .roles{grid-template-columns:minmax(0,1fr);gap:18px}
+  .roles>nav{position:static;flex-direction:row;flex-wrap:wrap}.roles>nav button{border:1px solid var(--line2)}.roles>nav .on{border-color:var(--accent)}.roles>nav small{display:none}
+  .rights thead th{width:46px}.rights thead span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}.rights tbody th .i{display:none}.rights td label{min-height:42px}.rights .ch th span::after{display:table;margin:2px 0 0}
   .kv>div{grid-template-columns:1fr;gap:1px}
   .hide-s{display:none}
   .scroll{overflow:visible}
