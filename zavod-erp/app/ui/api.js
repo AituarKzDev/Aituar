@@ -88,7 +88,7 @@ on('change', c => { if (c.kind === '*' || LOOKUPS.includes(c.kind) || ['org', 'p
 export const ctx = {
   get: (kind, id) => id ? S.maps[kind]?.get(id) || S.cards.get(kind + ':' + id) : undefined,
   get org() { return S.org; }, get prices() { return S.prices; }, get recipes() { return S.look.recipe || []; },
-  article: acc => S.look.article?.find(a => a.acc === acc && !a.off)?.id || null,
+  article: acc => S.look.article?.find(a => a.acc === acc && !a.off)?.id || null, list: kind => S.look[kind] || [],
 };
 /** Карточка клиента нужна для его скидки. */
 export async function card(kind, id) { const k = kind + ':' + id; if (!id) return null; if (!S.cards.has(k)) try { S.cards.set(k, (await call('get', { kind, id })).obj); } catch { S.cards.set(k, null); } return S.cards.get(k); }

@@ -8,6 +8,8 @@ import { remaining } from './service.js';
 import { P, C, kpi, table, sumRow, monthsOf, chart, period, inP, axis, series, acc, accq, openLink, name, mgrOf, headOf, groupOf, taxDue } from './kit.js';
 import { TAX } from './reports-tax.js';
 import { checkReport } from './check.js';
+import { PLAN } from './reports-plan.js';
+import { planM3 } from './budget.js';
 import { PAY, payDue } from './reports-pay.js';
 import { taxName } from './pay.js';
 export { period };
@@ -128,7 +130,7 @@ export const REPORTS = {
     },
   },
   funnel: {
-    title: 'Воронка продаж', about: 'Откуда приходят заявки, сколько доходит до заказа и почему отказываются.',
+    title: 'Источники заявок и отказы', about: 'Откуда приходят заявки, сколько доходит до заказа и почему отказываются.',
     params: [P.period('90'), P.manager],
     run(e, p) {
       const pr = period(p, '90'), deals = e.list('deal', x => inP(x, pr) && (!p.manager || x.manager === p.manager));
@@ -452,10 +454,10 @@ const byEq = by(downs, d => d.eq + '|' + d.why);
       const sold = new Map(), made = new Map(), rev = new Map();
       for (const x of e.ledger.entries) if (x.kind === 'shipment' && x.cr === '6010') { accq(sold, monthOf(x.date), x.q); acc(rev, monthOf(x.date), x.v); } else if (x.kind === 'return' && x.dr === '6020') { accq(sold, monthOf(x.date), -x.q); acc(rev, monthOf(x.date), -x.v); }
       for (const o of e.list('output', o => o.posted)) accq(made, monthOf(o.date), o.vol + o.vol2);
-      const ps = e.org?.planM3 || 0, po = e.org?.planOut || 0;
-      const rows = months.map(m => ({ name: fmonth(m), sold: sold.get(m) || 0, ps, pctS: ps ? r2((sold.get(m) || 0) / ps * 100) : null, rev: rev.get(m) || 0, made: made.get(m) || 0, po, pctO: po ? r2((made.get(m) || 0) / po * 100) : null }));
-      return { params: this.params, blocks: [chart('Продажи и выпуск, м³', months.map(fmonthSh), [{ name: 'Продано', data: months.map(m => r3(sold.get(m) || 0)) }, { name: 'Выпущено', data: months.map(m => r3(made.get(m) || 0)) }], { fmt: 'n', kind: 'bars', ref: ps ? { name: 'План продаж', data: months.map(() => ps) } : null }), table('По месяцам', [C.s('name', 'Месяц'), C.n('sold', 'Продано, м³'), C.n('ps', 'План продаж'), C.p('pctS', 'Выполнение'), C.m('rev', 'Выручка без НДС'), C.n('made', 'Выпущено, м³'), C.n('po', 'План выпуска'), C.p('pctO', 'Выполнение')], rows, { sums: sumRow(rows, ['sold', 'rev', 'made']) })] };
+      const ps = months.map(m => planM3(e, m)), po = months.map(m => planM3(e, m, 'made'));
+      const rows = months.map((m, i) => ({ name: fmonth(m), sold: sold.get(m) || 0, ps: ps[i], pctS: ps[i] ? r2((sold.get(m) || 0) / ps[i] * 100) : null, rev: rev.get(m) || 0, made: made.get(m) || 0, po: po[i], pctO: po[i] ? r2((made.get(m) || 0) / po[i] * 100) : null }));
+      return { params: this.params, blocks: [chart('Продажи и выпуск, м³', months.map(fmonthSh), [{ name: 'Продано', data: months.map(m => r3(sold.get(m) || 0)) }, { name: 'Выпущено', data: months.map(m => r3(made.get(m) || 0)) }], { fmt: 'n', kind: 'bars', ref: ps.some(v => v) ? { name: 'План продаж', data: ps } : null }), table('По месяцам', [C.s('name', 'Месяц'), C.n('sold', 'Продано, м³'), C.n('ps', 'План продаж'), C.p('pctS', 'Выполнение'), C.m('rev', 'Выручка без НДС'), C.n('made', 'Выпущено, м³'), C.n('po', 'План выпуска'), C.p('pctO', 'Выполнение')], rows, { sums: sumRow(rows, ['sold', 'ps', 'rev', 'made', 'po']), note: 'План берётся из бюджета года; если бюджета нет — из настроек завода.' })] };
     },
   },
 };
-Object.assign(REPORTS, TAX, PAY, { check: checkReport });
+Object.assign(REPORTS, TAX, PAY, PLAN, { check: checkReport });

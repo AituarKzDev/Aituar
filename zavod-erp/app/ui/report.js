@@ -28,7 +28,7 @@ export async function reportView(tab) {
     const my = ++seq; if (!last) put(out, spinner()); else out.classList.add('wait');
     try {
       if (p.partner && nameOf('partner', p.partner) === '…') { const c = await call('get', { kind: 'partner', id: p.partner }); S.names.set('partner:' + p.partner, c.obj.name); draw(); }
-      const r = await call('report', { name, params: p }); if (my !== seq) return; last = r; put(out, r.blocks.map(b => block(b, { exact }))); pr.hidden = xl.hidden = !r.blocks.some(b => b.type !== 'text'); const q = R.params.find(q => q.req && !p[q.name]); if (q) put(out, empty(r.blocks[0]?.text || '', btn(q.ref === 'partner' ? 'Выбрать клиента' : 'Выбрать: ' + q.label.toLowerCase(), () => bar.querySelector('.pill.need')?.click(), { cls: 'main' })));
+      const r = await call('report', { name, params: p }); if (my !== seq) return; last = r; put(out, r.blocks.map(b => block(b, { exact }))); pr.hidden = xl.hidden = !r.blocks.some(b => b.type !== 'text'); if (r.blocks[0]?.act) return; const q = R.params.find(q => q.req && !p[q.name]); if (q) put(out, empty(r.blocks[0]?.text || '', btn(q.ref === 'partner' ? 'Выбрать клиента' : 'Выбрать: ' + q.label.toLowerCase(), () => bar.querySelector('.pill.need')?.click(), { cls: 'main' })));
     } catch (e) { if (my === seq) { last = null; put(out, empty(e.message)); } } finally { if (my === seq) out.classList.remove('wait'); }
   }
   async function excel() {

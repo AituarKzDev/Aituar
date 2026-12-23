@@ -8,6 +8,7 @@ import { mark } from './list.js';
 import { PRINTS, printForm, printsFor } from './print.js';
 import { talkPart } from './talk.js';
 import { tabelGrid } from './tabel.js';
+import { budgetSheet } from './budget.js';
 import { joinDialog, canMerge } from './dupes.js';
 import { MERGE } from '../core/merge.js';
 import { KINDS, opt, titleOf, docTitle, LOST } from '../core/schema.js';
@@ -80,7 +81,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
 
   // ————— таблицы —————
   function table(t, X) {
-    if (X.ui === 'tabel') return tabel(t, X);
+    if (X.ui) return grid(t, X, { tabel: tabelGrid, budget: budgetSheet }[X.ui]);
     const cols = Object.entries(X.cols).filter(([, F]) => !F.hide && sees(S.user, F.mask)), lock = ro || X.ro, tb = h('tbody'), foot = h('tfoot'), rows = [], ths = cols.map(([, F]) => h('th', { class: isNum(F) ? 'r' : '', style: F.w ? { minWidth: F.w + 'px' } : null }, F.label, F.req && !lock && h('b.req', '*')));
     const hasTot = cols.some(([, F]) => F.tot), err = h('small.err-text'), info = h('small.cnt');
     o[t] ||= [];
@@ -127,10 +128,10 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     const el = h('section.grp.tbl', h('header', h('h3', X.label), info, !lock && (X.fills || []).map(([w, l]) => btn(l, () => fill(w), { cls: 'small', ic: 'spark' }))), X.about && h('p.hint', X.about), h('div.scroll', h('table.grid.edit', h('thead', h('tr', ths, !lock && h('th.act'))), tb, foot)), err, !lock && h('div.row', btn('Добавить строку', () => { more(); first(rows.length - 1); }, { ic: 'plus', cls: 'small ghost' })));
     tbls.push({ t, sync: syncT, rows, err, el }); syncT(); return el;
   }
-  /** Табель: вместо строк с полями — сетка по дням. */
-  function tabel(t, X) {
-    const lock = ro || X.ro, err = h('small.err-text'); o[t] ||= []; const g = tabelGrid({ doc: () => o, lock, onchange: () => { touch(); recalc(); } });
-    const el = h('section.grp.tbl', h('header', h('h3', X.label), h('small.cnt'), !lock && (X.fills || []).map(([w, l]) => btn(l, () => fill(w), { cls: 'small', ic: 'spark' }))), g.el, err); tbls.push({ t, sync: g.sync, rows: [], err, el }); return el;
+  /** Табель и бюджет: вместо строк с полями — своя сетка. */
+  function grid(t, X, make) {
+    const lock = ro || X.ro, err = h('small.err-text'); o[t] ||= []; const g = make({ doc: () => o, lock, onchange: () => { touch(); recalc(); } });
+    const el = h('section.grp.tbl', h('header', h('h3', X.label), h('small.cnt'), !lock && (X.fills || []).map(([w, l]) => btn(l, () => fill(w), { cls: 'small', ic: 'spark' }))), g.el, err); if (g.empty) el.classList.add('nocnt'); tbls.push({ t, sync: g.sync, rows: [], err, el }); return el;
   }
   async function fill(what) { try { const r = await call('fill', { kind, obj: o, what }); for (const k of Object.keys(r.obj)) o[k] = r.obj[k]; touch(); recalc(); toast('Заполнено'); } catch (e) { oops(e); } }
 

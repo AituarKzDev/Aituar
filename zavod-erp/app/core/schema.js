@@ -447,6 +447,13 @@ export const KINDS = {
     tables: { lines: { label: 'Отметки по дням', req: 1, ui: 'tabel', fills: [['sched', 'Заполнить по графику']], cols: { employee: r('Сотрудник', 'employee', { req: 1, w: 200 }), m: s('Отметки'), days: n('Смен', { ro: 1, tot: 1 }), hours: n('Часов', { ro: 1, tot: 1 }), vac: i('Отпуск', { ro: 1, tot: 1 }), sick: i('Больничный', { ro: 1, tot: 1 }), miss: i('Не был', { ro: 1, tot: 1 }) } } },
     form: [['date', 'dept', 'note', 'done']], totals: ['people', 'hours', 'days'], list: ['date', 'dept', 'people', 'days', 'hours', 'done', 'note'], filters: ['dept'], base: [], prints: ['tabel'],
   },
+  budget: {
+    type: 'doc', broad: 1, one: 'Бюджет', many: 'Бюджет на год', prefix: 'БЮ', icon: 'chart', title: o => `Бюджет на ${o.year || '…'} год${o.name ? ' — ' + o.name : ''}`,
+    about: 'План продаж, выпуска и расходов по месяцам, без НДС. Программа покажет план рядом с фактом и посчитает, чем закончится год.',
+    fields: { year: s('Год', { req: 1, max: 4, def: 'nextYear' }), name: s('Вариант', { hint: 'Например, «осторожный» или «с новым автоклавом»' }), grow: p('Рост объёма, %', { hint: 'Для заполнения по прошлому' }), infl: p('Рост цен, %', { hint: 'Для заполнения по прошлому' }), date: d('Составлен', { def: 'today' }), main: b('Основной: с ним сравнивается факт', { def: true }), vol: n('Продажи, м³', ro), rev: m('Выручка', ro), exp: m('Расходы', ro), net: m('Чистая прибыль', ro), note: tx('Комментарий', { span: 2 }) },
+    tables: { rows: { label: 'План по месяцам, без НДС', ui: 'budget', fills: [['fact', 'Заполнить по факту прошлых месяцев']], cols: { key: s('Показатель', { req: 1 }), ...Object.fromEntries(['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'].map((x, i) => ['m' + (i + 1), n(x)])) } } },
+    form: [['year', 'name', 'grow', 'infl', 'main', 'note']], totals: ['vol', 'rev', 'exp', 'net'], list: ['year', 'name', 'vol', 'rev', 'exp', 'net', 'main', 'date'], filters: [], base: ['budget'], prints: [],
+  },
 };
 
 /** Служебные виды: в списках их нет, доступ к ним — как к записи, к которой они прикреплены (of = 'вид:код'). */

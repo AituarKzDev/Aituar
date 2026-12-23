@@ -103,6 +103,7 @@ button.icon:hover{background:var(--hover);color:var(--ink)}
 .inp.num{text-align:right}
 .inp.bad,.err .inp{border-color:var(--bad);background:var(--bad-b)}
 .inp.mini{width:auto;min-height:30px;padding:2px 8px;font-size:13px}
+select.inp.mini{padding-right:30px}
 .inp.mini.on{background:var(--main);border-color:var(--main);color:var(--on-main)}
 select.inp{appearance:none;-webkit-appearance:none;padding-right:26px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6.5 9.5 12 15l5.5-5.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 6px center;background-size:16px}
 textarea.inp{resize:vertical;min-height:56px}
@@ -166,6 +167,7 @@ input[type=radio]{accent-color:var(--ink)}
 .sec a.on{color:var(--on-accent);font-weight:600;background:var(--accent);margin-bottom:4px;z-index:1}
 .sec a.near{color:var(--side-ink);box-shadow:inset 3px 0 0 var(--accent)}
 .sec a.on::after{content:"";position:absolute;left:0;right:0;top:100%;height:4px;background:var(--facet);transform:skewX(45deg);transform-origin:0 0}
+.sec .cap{margin:7px 9px 3px;padding-top:7px;border-top:1px solid var(--side2);color:var(--side-ink2);font-size:11.5px;letter-spacing:.02em}
 .shade{display:none}
 .work{display:flex;flex-direction:column;min-width:0;min-height:0}
 .top{display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--paper);border-bottom:1px solid var(--line)}
@@ -329,6 +331,15 @@ button.tile:hover .t-label,button.tile:hover .t-sub,button.tile:hover .t-val,but
 .ln{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
 .refl{fill:none;stroke:var(--ink2);stroke-width:1.5;stroke-dasharray:4 3}
 .cross{stroke:var(--line2);stroke-width:1}.pt{stroke:var(--paper);stroke-width:2}
+.rank{display:grid;gap:7px;margin:0;padding:2px 0;list-style:none;font-size:13px}
+.rank li{display:grid;grid-template-columns:minmax(110px,210px) 1fr minmax(84px,auto);gap:12px;align-items:center}
+.rank li.go{cursor:pointer}
+.rank li.go:hover span{text-decoration:underline}
+.rank span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank i{display:block;height:16px;font-style:normal}
+.rank b{display:block;height:100%;background:var(--c1);border-radius:0 1px 1px 0}
+.rank b.neg{background:var(--s-bad)}
+.rank em{font-style:normal;text-align:right;color:var(--ink2);font-variant-numeric:tabular-nums;white-space:nowrap}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12px;color:var(--ink2);margin-bottom:8px}
 .legend span{display:inline-flex;align-items:center;gap:6px}
 .legend i,.tip i{width:10px;height:10px;flex:none}
@@ -463,6 +474,31 @@ table.tabel{border-collapse:separate;border-spacing:0;font-size:13px;line-height
 .tabel thead .t{text-align:right;font-size:12px}
 .tabel tfoot th,.tabel tfoot td{position:sticky;bottom:0;z-index:1;border-bottom:0;border-top:1px solid var(--line2);background:var(--soft);color:var(--ink2)}
 .tabel tfoot .name{z-index:2}
+.nocnt>header .cnt{display:none}
+.hint.gap{max-width:none;margin-bottom:10px}
+table.budget{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px;line-height:1.2;font-variant-numeric:tabular-nums}
+.budget th,.budget td{height:32px;padding:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);text-align:right;font-weight:400;white-space:nowrap}
+.budget thead th{position:sticky;top:0;z-index:2;padding:0 8px;background:var(--soft);color:var(--ink2);font-size:12px}
+.budget thead button{width:calc(100% + 16px);height:100%;margin:0 -8px;padding:0 8px;border:0;background:none;color:inherit;font:inherit;text-align:right;cursor:pointer}
+.budget thead button:hover{color:var(--ink);background:var(--hover)}
+.budget .name{position:sticky;left:0;z-index:1;width:196px;min-width:196px;max-width:196px;padding:4px 8px 4px 10px;background:var(--paper);text-align:left;white-space:normal}
+.budget thead .name{z-index:3;background:var(--soft)}
+.budget td{min-width:58px}
+.budget td.y,.budget th.y{min-width:80px;background:var(--soft)}
+.budget td.x,.budget th.x{min-width:30px;width:30px;border-right:0}
+.budget td.x{text-align:center}
+.budget input{width:100%;height:31px;padding:0 5px;border:0;border-radius:0;background:none;color:var(--ink);font:inherit;text-align:right;font-variant-numeric:tabular-nums}
+.budget input:hover{box-shadow:inset 0 0 0 1px var(--line2)}
+.budget input:focus{outline:2px solid var(--focus);outline-offset:-2px;background:var(--paper)}
+.budget input.bad{box-shadow:inset 0 0 0 2px var(--bad)}
+.budget .sec .name{color:var(--ink);font:600 13px/1.2 var(--head);background:var(--soft)}
+.budget .sec td{background:var(--soft);border-right:0}
+.budget .calc .name,.budget .calc td{background:var(--soft);color:var(--ink2)}
+.budget .calc td{padding:0 5px}
+.budget .big .name,.budget .big td{color:var(--ink);font-weight:650}
+.budget td.neg{color:var(--bad)}
+.budget td.nil{color:var(--ink3)}
+.text-act{display:flex;flex-direction:column;align-items:flex-start;gap:14px;max-width:640px;padding:18px 0}
 .tab-box>.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;padding-top:8px}
 .tab-add{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2)}
 .tab-add .ref{width:240px}
@@ -805,6 +841,9 @@ table.p-tab .off{background:#e9e6e0;-webkit-print-color-adjust:exact;print-color
   .tabel .name{min-width:124px;max-width:124px;padding:3px 8px}
   .tabel .name b{white-space:normal;font-size:12.5px;line-height:1.2}
   .tabel .name small{display:none}
+  .rank li{grid-template-columns:1fr auto;gap:2px 10px}.rank i{grid-row:2;grid-column:1/-1;height:10px}
+  .grp.tbl>header{flex-wrap:wrap}
+  .budget .name{width:132px;min-width:132px;max-width:132px;padding:4px 8px;white-space:normal;font-size:12.5px}
   .pal{flex-wrap:nowrap;overflow-x:auto;margin-right:-14px;padding-bottom:4px}
   .pal button{flex:none;min-height:38px}
   .auth-box{margin:0;width:100%;padding:18px 18px 30px}

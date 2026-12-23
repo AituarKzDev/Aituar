@@ -1,11 +1,12 @@
 // Рабочие места: главная, воронка, план производства, отгрузка, снабжение, банк.
-import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, plural, monthStart, monthEnd, addMonths, fmonth, digits, orgKey, parseNum, parseDate } from './util.js';
+import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, plural, monthOf, monthStart, monthEnd, addMonths, fmonth, digits, orgKey, parseNum, parseDate } from './util.js';
 import { STAGES } from './schema.js';
 import { needFor } from './rules.js';
 import { can, sees, canReport, isBoss } from './rights.js';
 import { remaining, nextService } from './service.js';
 import { closeSteps, lockMonth } from './close.js';
 import { runChecks } from './check.js';
+import { planM3 } from './budget.js';
 
 /** Для подписей на главной тиыны не нужны. */
 const about = x => money(Math.round(x));
@@ -51,7 +52,7 @@ export class Work {
     }
     if (sees(user, 'cost')) {
       tile('Деньги на счетах', sum([...L.balBy('1030', 'account').values(), ...L.balBy('1010', 'account').values()], x => x.v), 'm', { open: { report: 'cash' } });
-      let rev = 0, vol = 0; const ms = monthStart(t), plan = e.org?.planM3;
+      let rev = 0, vol = 0; const ms = monthStart(t), plan = planM3(e, monthOf(t));
       for (const x of L.entries) if (x.date >= ms && x.date <= t) { if (x.cr === '6010') { rev += x.v; vol += x.q; } else if (x.dr === '6020') { rev -= x.v; vol -= x.q; } }
       tile('Продано за месяц', vol, 'n', { unit: 'м³', sub: `${about(rev)} без НДС${plan ? `, план ${qty(plan)} м³` : ''}`, pct: plan ? vol / plan * 100 : null, open: { report: 'sales' } });
     }

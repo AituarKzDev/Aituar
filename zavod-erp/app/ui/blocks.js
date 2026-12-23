@@ -1,6 +1,8 @@
 // Готовые блоки: показатели, таблицы, графики, боковые панели.
 import { h, icon, put, btn, chip, local } from './dom.js';
-import { open } from './shell.js';
+import { open, create } from './shell.js';
+import { S } from './api.js';
+import { can } from '../core/rights.js';
 import { KINDS, opt } from '../core/schema.js';
 import { fmt, money, qty, short, fdate, fdt, rnd } from '../core/util.js';
 
@@ -25,7 +27,7 @@ export function tableBlock(b, { max = 200, exact } = {}) {
   const draw = () => put(wrap, b.title && h('h3', b.title, b.rows.length > 0 && b.cols.some(c => c.t === 'm') && h('small', 'суммы в тенге')), b.note && h('p.hint', b.note), !b.rows.length ? h('p.none', 'Нет данных за этот период') : h('div.scroll', h('table.grid' + (b.rows.some(r => r._open) ? '.click' : ''), h('thead', h('tr', b.cols.map(c => h('th', { class: NUMS.includes(c.t) ? 'r' : '' }, c.label)))), h('tbody', b.rows.slice(0, lim).map(line)), b.sums && b.rows.length > 1 && h('tfoot', h('tr', b.cols.map((c, i) => h('td', { class: NUMS.includes(c.t) ? 'r' : '', data: { l: c.label } }, b.sums[c.name] != null ? show(c.t, b.sums[c.name]) : i === 0 ? 'Итого' : '')))))), b.rows.length > lim && btn(`Показать все (${fmt(b.rows.length)})`, () => { lim = 5000; draw(); }));
   draw(); return wrap;
 }
-export function block(b, o = {}) { return b.type === 'kpi' ? tiles(b.items, b.title) : b.type === 'table' ? tableBlock(b, o) : b.type === 'chart' ? chart(b) : h('p.text', b.text); }
+export function block(b, o = {}) { return b.type === 'kpi' ? tiles(b.items, b.title) : b.type === 'table' ? tableBlock(b, o) : b.type === 'chart' ? chart(b) : h('div.text-act', h('p.text', b.text), b.act && can(S.user, b.act.create, 'w') && btn(b.act.label, () => create(b.act.create, { preset: b.act.values }), { cls: 'main', ic: 'plus' })); }
 
 /** Боковая панель карточки. */
 export function panelBlock(b) {
@@ -48,6 +50,10 @@ export function chart(b) {
   const wrap = h('section.block.chart', h('header', h('h3', b.title), sw), all.length > 1 && h('div.legend', b.series.map((s, i) => h('span', h('i', { style: { background: color(i, 0) } }), s.name)), b.ref && h('span', h('i.dash'), b.ref.name)), box, tbl);
   if (!b.x.length || !all.some(s => s.data.some(v => v))) { sw.remove(); put(box, h('p.none', 'Пока нечего показать')); return wrap; }
   const kind = b.kind || (b.x.length > 40 ? 'line' : 'bars'), F = v => val(b.fmt || 'n', v);
+  if (kind === 'rows') { // рейтинг: длинные названия читаются только в строку
+    const d = b.series[0].data, max = Math.max(...d.map(v => Math.abs(v || 0)));
+    put(box, h('ol.rank', b.x.map((x, k) => h(b.open?.[k] ? 'li.go' : 'li', { title: `${x}: ${F(d[k] || 0)}`, onclick: b.open?.[k] ? () => open(b.open[k]) : null }, h('span', x), h('i', { 'aria-hidden': 'true' }, h('b', { class: d[k] < 0 ? 'neg' : '', style: { width: Math.max(0.4, Math.abs(d[k] || 0) / max * 100) + '%' } })), h('em', b.fmt === 'm' ? short(d[k] || 0) : F(d[k] || 0)))))); return wrap;
+  }
   const draw = () => {
     const W = Math.round(box.clientWidth); if (W < 60) return; const n = b.x.length, H = W < 480 ? 200 : 230, stack = kind === 'stack';
     let top = 0, low = 0; for (let k = 0; k < n; k++) { if (stack) top = Math.max(top, b.series.reduce((a, s) => a + Math.max(0, s.data[k] || 0), 0)); for (const s of stack ? (b.ref ? [b.ref] : []) : all) { top = Math.max(top, s.data[k] || 0); low = Math.min(low, s.data[k] || 0); } }

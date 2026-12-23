@@ -12,12 +12,12 @@ export const ROLES = {
   sales: {
     name: 'Менеджер продаж', about: 'Заявки, клиенты, заказы, планирование отгрузок, долги клиентов',
     can: g(['partner contract deal task', 'rwd'], ['order', 'rwpd'], ['shipment', 'rw'], ['return palret payin lab plan warehouse item price vehicle account article employee user org recipe equipment', 'r']),
-    see: [], reports: ['sales', 'debts', 'recon', 'top10', 'funnel', 'stock', 'portfolio', 'pallets'],
+    see: [], reports: ['sales', 'debts', 'recon', 'top10', 'funnel', 'clients', 'abc', 'stock', 'portfolio', 'pallets'],
   },
   warehouse: {
     name: 'Склад и отгрузка', about: 'Отгрузка машин, приход сырья, выпуск на склад, инвентаризация, поддоны',
     can: g(['shipment palret return transfer writeoff inventory receipt output', 'rwp'], ['vehicle task tabel', 'rwd'], ['partner contract order purchase item warehouse user org article equipment employee lab price plan load batch recipe', 'r']),
-    see: [], reports: ['stock', 'moves', 'pallets', 'portfolio', 'output'],
+    see: [], reports: ['stock', 'stale', 'moves', 'pallets', 'portfolio', 'output'],
   },
   production: {
     name: 'Производство и ОТК', about: 'План выпуска, заливки, автоклавы, выпуск, лаборатория, ремонты, счётчики',
@@ -26,15 +26,15 @@ export const ROLES = {
   },
   accountant: {
     name: 'Бухгалтерия', about: 'Деньги, поступления, договоры, взаиморасчёты, зарплата, отчёты',
-    can: { ...g([ALL, 'r'], ['partner contract receipt payin payout cashmove offset salary opening palret return writeoff inventory transfer', 'rwpd'], ['account article asset employee item task tabel', 'rwd'], ['order shipment', 'rwp']), user: 'r', org: 'r' },
+    can: { ...g([ALL, 'r'], ['partner contract receipt payin payout cashmove offset salary opening palret return writeoff inventory transfer', 'rwpd'], ['account article asset employee item task tabel budget', 'rwd'], ['order shipment', 'rwp']), user: 'r', org: 'r' },
     see: ['cost', 'salary'], reports: '*',
   },
   supply: {
     name: 'Снабжение', about: 'Потребность в сырье, заказы поставщикам, приход, заявки на оплату',
     can: g(['purchase task', 'rwd'], ['receipt', 'rwp'], ['partner contract item payout', 'rw'], ['warehouse vehicle user org article account recipe plan equipment employee', 'r']),
-    see: [], reports: ['stock', 'moves', 'materials', 'suppliers'],
+    see: [], reports: ['stock', 'stale', 'moves', 'materials', 'suppliers'],
   },
-  viewer: { name: 'Только просмотр', about: 'Видит документы и отчёты без себестоимости и зарплаты, ничего не меняет', can: { ...g([ALL, 'r']), salary: '', opening: '', tabel: '' }, see: [], reports: ['sales', 'stock', 'moves', 'output', 'portfolio', 'autoclaves', 'top10'] },
+  viewer: { name: 'Только просмотр', about: 'Видит документы и отчёты без себестоимости и зарплаты, ничего не меняет', can: { ...g([ALL, 'r']), salary: '', opening: '', tabel: '', budget: '' }, see: [], reports: ['sales', 'stock', 'moves', 'output', 'portfolio', 'autoclaves', 'top10'] },
 };
 KINDS.user.fields.role.opts = Object.entries(ROLES).map(([k, x]) => [k, x.name]);
 

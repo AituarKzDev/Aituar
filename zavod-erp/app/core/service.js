@@ -5,6 +5,7 @@ import { KINDS, DOCS, CATS, LOOKUPS, ACC, titleOf, docTitle, optLabel, itemAcc }
 import { calc, defaults, vatOn, listPrice, needFor, isM3, palletsFor } from './rules.js';
 import { can, sees, closed, canReport, isBoss, ROLES } from './rights.js';
 import { TAXES, taxName, taxTill, payRates, yearBefore, staffPay, staffDue, fillTabel, avgDay, normOf, workDays, parseMarks } from './pay.js';
+import { fillBudget } from './budget.js';
 import { actsFor } from './acts.js';
 import { REPORTS } from './reports.js';
 import { Work } from './work.js';
@@ -240,6 +241,7 @@ const FILL = {
     staff(o, eng) { Object.assign(o, staffPay(eng, o)); if (!o.lines.length) fail('Заполнять нечего: у сотрудников нет ставок. Впишите их в справочнике «Сотрудники».'); if (o.mode !== 'flat') for (const x of o.lines) Object.assign(x, yearBefore(eng, o, x.employee)); },
   },
   tabel: { sched(o, eng) { fillTabel(eng, o); if (!o.lines.length) fail('Некого добавить: все сотрудники уже в табелях этого месяца'); } },
+  budget: { fact(o, eng) { fillBudget(eng, o); } },
   payout: { due(o, eng) { const b = eng.get('salary', o.salary), who = b && new Set(b.lines.map(x => x.employee)); o.staff = staffDue(eng).filter(x => !who || who.has(x.employee)); if (!o.staff.length) fail('Сейчас никому не должны'); } },
   payin: {
     fifo(o, eng) {

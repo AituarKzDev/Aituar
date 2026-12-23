@@ -1,5 +1,6 @@
 // Демо-данные: ВЫМЫШЛЕННЫЙ завод, вымышленные клиенты, люди и цифры.
 // Программа «проживает» три-четыре месяца работы завода день за днём, чтобы было что посмотреть.
+import { fillBudget, MM } from './budget.js';
 import { today, nowISO, addDays, addHours, addMonths, monthOf, monthEnd, weekday, r2, r3, sum, fdate, fmonth } from './util.js';
 import { calc, vatOn } from './rules.js';
 import { seedBase } from './seed.js';
@@ -311,7 +312,17 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
     say('shipment', o => o.date === T && !o.posted && o.state !== 'cancel', [[0.5, 'u-wh', ['u-s1', 'u-s2'], 'Водитель приехал без доверенности, ждём скан от клиента.']]);
     say('partner', o => o.id === 'c-alfa', [[70, 'u-acc', ['u-s1'], 'Просят счета до 25 числа, иначе оплата уходит на следующий месяц.', true]]);
     say('receipt', o => o.lines.some(l => l.item === 'it-sand'), [[26, 'u-pr', ['u-sup'], 'Песок пришёл влажнее обычного, воду в замесе уменьшили. Попросите поставщика закрывать кузов.']]);
+    budgets(eng, T, S);
     // прошлые месяцы закрыты, последний ждёт бухгалтера — чтобы был виден помощник закрытия месяца
     const lock = addMonths(monthOf(T), -1) + '-01'; if (lock > S0) eng.patch('org', 'main', { lock }, { trusted: true });
   }, 'Демо-данные');
+}
+/** Бюджет текущего года (его «составили» до начала учёта, поэтому факт немного расходится) и черновик на следующий. */
+function budgets(eng, T, S) {
+  eng.ledger.ensure(); const y = T.slice(0, 4), wave = [0.62, 0.66, 0.8, 0.96, 1.08, 1.14, 1.16, 1.14, 1.06, 1.02, 0.94, 0.8], off = { vol: 1.06, made: 1.05, price: 1.02, mat1: 0.97 }, b = fillBudget(eng, { year: y, rows: [], grow: 0, infl: 0 });
+  const flat = new Set(['price', 'mat1']), fixed = k => /^(pay|dep)\./.test(k) || ['ar-rent', 'ar-office', 'ar-bankfee', 'ar-interest', 'ar-ads'].includes(k), round = (k, v) => k === 'vol' || k === 'made' ? Math.round(v / 10) * 10 : k === 'price' || k === 'mat1' ? Math.round(v / 100) * 100 : Math.round(v / 1e4) * 1e4;
+  for (const r of b.rows) { const live = MM.map(m => r[m] || 0).filter(v => v), avg = sum(live, v => v) / 12 * (12 / Math.max(1, live.length)); MM.forEach((m, i) => { r[m] = round(r.key, avg * (off[r.key] || 0.98) * (flat.has(r.key) || fixed(r.key) ? 1 : wave[i])) || null; }); }
+  const made = b.rows.find(r => r.key === 'made'), vol = b.rows.find(r => r.key === 'vol'); if (made && vol) for (const m of MM) made[m] = vol[m];
+  S('budget', { id: 'budget-1', no: 'БЮ-00001', year: y, name: '', main: true, date: `${y}-01-12`, rows: b.rows, note: 'Утверждён директором', _by: 'u-dir', _at: `${y}-01-12T10:00:00` });
+  if (Number(T.slice(5, 7)) >= 11) { const n = fillBudget(eng, { year: String(Number(y) + 1), rows: [], grow: 8, infl: 5 }); S('budget', { id: 'budget-2', no: 'БЮ-00002', year: n.year, name: 'черновик', main: true, grow: 8, infl: 5, date: addDays(T, -3), rows: n.rows, _by: 'u-acc', _at: addDays(T, -3) + 'T16:20:00' }); }
 }

@@ -12,13 +12,13 @@ export const WORK = { funnel: ['Воронка продаж', 'funnel', 'deal'],
 export const ADMIN = { import: ['Загрузка из Excel', 'excel', u => can(u, 'partner', 'w') || can(u, 'item', 'w')], fields: ['Свои поля', 'edit', isBoss], log: ['Журнал действий', 'history', isBoss], dupes: ['Объединение дублей', 'people', u => isBoss(u) || u.role === 'accountant'], backup: ['Резервные копии', 'db', u => u.role === 'admin' && S.mode === 'server'], help: ['Как пользоваться', 'info', () => true] };
 const MENU = [
   ['Главное', 'home', ['home', 'l-task', 'r-top10']],
-  ['Продажи', 'order', ['w-funnel', 'w-sale', 'l-deal', 'l-order', 'l-partner', 'l-contract', 'l-price', 'r-debts', 'r-recon', 'r-sales', 'r-portfolio', 'r-funnel', 'r-planfact']],
-  ['Склад и отгрузка', 'truck', ['w-ship', 'l-shipment', 'r-stock', 'r-moves', 'l-return', 'l-palret', 'r-pallets', 'l-inventory', 'l-transfer', 'l-writeoff', 'l-vehicle', 'l-warehouse']],
+  ['Продажи', 'order', ['w-funnel', 'w-sale', 'l-deal', 'l-order', 'l-partner', 'l-contract', 'l-price', 'r-debts', 'r-recon', 'r-sales', 'r-portfolio', 'r-funnel', 'r-clients', 'r-abc', 'r-planfact']],
+  ['Склад и отгрузка', 'truck', ['w-ship', 'l-shipment', 'r-stock', 'r-stale', 'r-moves', 'l-return', 'l-palret', 'r-pallets', 'l-inventory', 'l-transfer', 'l-writeoff', 'l-vehicle', 'l-warehouse']],
   ['Производство', 'factory', ['w-plan', 'l-plan', 'l-batch', 'l-load', 'l-output', 'l-lab', 'l-downtime', 'l-repair', 'l-meter', 'r-output', 'r-materials', 'r-autoclaves', 'r-energy', 'r-cost', 'l-recipe', 'l-equipment']],
   ['Снабжение', 'cart', ['w-supply', 'l-purchase', 'l-receipt', 'r-suppliers']],
   ['Деньги', 'moneyin', ['l-payin', 'l-payout', 'w-bank', 'l-cashmove', 'l-offset', 'r-cash', 'r-payplan', 'l-account', 'l-article']],
   ['Зарплата и кадры', 'person', ['l-salary', 'l-tabel', 'r-payroll', 'l-employee']],
-  ['Учёт и прибыль', 'scales', ['w-close', 'r-check', 'r-pnl', 'r-balance', 'r-vat', 'r-tb', 'r-entries', 'l-asset', 'l-opening']],
+  ['Учёт и прибыль', 'scales', ['w-close', 'r-check', 'r-pnl', 'r-budget', 'l-budget', 'r-balance', 'r-vat', 'r-tb', 'r-entries', 'l-asset', 'l-opening']],
   ['Настройки', 'gear', ['d-org-main', 'l-user', 'l-item', 's-import', 's-dupes', 's-fields', 's-log', 's-backup', 's-help']],
 ];
 export function pageInfo(route) {
@@ -110,14 +110,14 @@ function paint() {
 }
 
 // ————— боковое меню —————
-const KEEP = ['l-user', 'l-article', 'l-account', 'l-warehouse', 'l-employee', 'l-recipe', 'l-equipment'];
+const KEEP = ['l-user', 'l-article', 'l-account', 'l-warehouse', 'l-employee', 'l-recipe', 'l-equipment', 'l-budget'];
 const inMenu = r => pageInfo(r).ok && pageInfo(r).label && (!KEEP.includes(r) || can(S.user, r.slice(2), 'w'));
 function drawSide() {
   const openSec = local.get('sec', 'Главное'), org = S.org?.short || S.org?.name || '', plain = s => norm(s).replace(/[^a-zа-я0-9]/g, '').replace(/^(тоо|ип|ао)/, '');
   put(side, h('a.brand', { href: '#home', title: 'Рабочий стол', onclick: e => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); go('home'); } }, logo(), org && plain(org) !== plain(BRAND) && h('small', org)),
     h('nav', { 'aria-label': 'Разделы' }, MENU.map(([name, ic, list]) => {
-      const ok = list.filter(inMenu).map(r => [r, pageInfo(r)]); if (!ok.length) return null;
-      const d = h('details.sec', { open: name === openSec }, h('summary', icon(ic), h('span', name), icon('down', 'chev')), h('div', ok.map(([r, x]) => h('a', { href: '#' + r, data: { r }, onclick: e => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); go(r); } }, h('span', x.label)))));
+      const ok = list.filter(inMenu).map(r => [r, pageInfo(r)]); if (!ok.length) return null; const docs = ok.filter(x => x[0][0] !== 'r'), reps = ok.filter(x => x[0][0] === 'r'), link = ([r, x]) => h('a', { href: '#' + r, data: { r }, onclick: e => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); go(r); } }, h('span', x.label));
+      const d = h('details.sec', { open: name === openSec }, h('summary', icon(ic), h('span', name), icon('down', 'chev')), h('div', docs.map(link), reps.length > 0 && [docs.length > 1 && reps.length > 1 && h('small.cap', 'Отчёты'), reps.map(link)]));
       d.addEventListener('toggle', () => { if (d.open) { local.set('sec', name); for (const x of $$('details.sec', side)) if (x !== d) x.open = false; } }); return d;
     })));
 }

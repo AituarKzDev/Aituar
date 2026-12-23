@@ -2,6 +2,7 @@
 // работают в форме (сразу при вводе) и на сервере (окончательно при записи).
 import { r2, r3, rnd, sum, today, addHours, addMonths, monthOf, monthEnd, monthDays } from './util.js';
 import { KINDS } from './schema.js';
+import { MM, budgetLines, monthsOfPlan, total, nextYear } from './budget.js';
 import { payRates, payTax, HELD, OVER, parseMarks, tally, planOf, bornOf } from './pay.js';
 
 /** Ставка НДС на дату: 16 % с 1 января 2026 года, до этого 12 %. */
@@ -153,6 +154,10 @@ const CALC = {
     for (const x of L) { const marks = parseMarks(x.m, n); x.m = marks.join(','); Object.assign(x, tally(marks, planOf(ctx.get('employee', x.employee), m, ctx.org))); }
     o.people = L.filter(x => x.employee).length; o.days = sum(L, x => x.days); o.hours = r2(sum(L, x => x.hours));
   },
+  budget(o, ctx) {
+    const L = budgetLines(ctx.list('article')), known = new Set(L.filter(x => !x.calc).map(x => x.key)); o.rows = (o.rows || []).filter(x => known.has(x.key) && MM.some(m => x[m]));
+    const y = total(monthsOfPlan(o, L), L); Object.assign(o, { vol: y.vol, rev: r2(y.rev + sum(L, x => x.plus ? y[x.key] : 0)), exp: y.exp, net: y.net });
+  },
 };
 export function calc(kind, o, ctx) { CALC[kind]?.(o, ctx); return o; }
 
@@ -189,6 +194,7 @@ export function defaults(kind, ctx, user) {
     else if (F.t === 'd' && v === 'monthEnd') v = monthEnd(today());
     else if (F.t === 'd' && v === 'month') { const t = today(); v = monthEnd(Number(t.slice(8)) < 20 ? addMonths(monthOf(t), -1) : t); }
     else if (F.t === 'd' && /^\+\d+$/.test(v)) { const d = new Date(); const t = today().split('-').map(Number); d.setFullYear(t[0], t[1] - 1, t[2] + Number(v)); v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+    else if (v === 'nextYear') v = nextYear();
     else if (v === 'me') v = user?.id || null;
     else if (v === 'vat') v = vatOn(org, o.date);
     else if (v === 'tax') v = org.tax ?? 0;

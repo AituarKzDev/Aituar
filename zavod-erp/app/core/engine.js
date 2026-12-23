@@ -6,6 +6,7 @@ import { calc, defaults, vatOn, listPrice } from './rules.js';
 import { Ledger, settle, owes } from './ledger.js';
 import { isBoss } from './rights.js';
 import { yearBefore } from './pay.js';
+import { lineName } from './budget.js';
 
 const INDEXED = new Set([...DOCS, 'partner', 'contract', 'employee', 'equipment', 'vehicle']);
 const SYS = ['id', 'rev', '_at', '_by', '_upd', '_updBy', '_del', 'posted'];
@@ -303,7 +304,7 @@ export class Engine {
   /** Изменения в таблице документа построчно: что добавили, что убрали, какая цифра поменялась. */
   _rows(T, was, now) {
     const cols = Object.entries(T.cols).filter(([, F]) => !F.hide), main = cols.find(([, F]) => F.t === 'r' || F.t === 's')?.[0], q = cols.find(([k]) => ['qty', 'fact', 'sum', 'q1', 'p0', 'mas', 'days'].includes(k)), out = [];
-    const index = rows => { const n = new Map(), r = new Map(); for (const x of rows || []) { const k = String(main ? x[main] ?? '' : ''), i = (n.get(k) || 0) + 1; n.set(k, i); r.set(k + '\u0000' + i, x); } return r; }, name = x => (main && this.show(T.cols[main], x[main])) || 'строка';
+    const index = rows => { const n = new Map(), r = new Map(); for (const x of rows || []) { const k = String(main ? x[main] ?? '' : ''), i = (n.get(k) || 0) + 1; n.set(k, i); r.set(k + '\u0000' + i, x); } return r; }, name = x => (T.ui === 'budget' ? lineName(this.list('article'), x.key) : main && this.show(T.cols[main], x[main])) || 'строка';
     const line = x => name(x) + (q && x[q[0]] != null ? ` — ${this.show(q[1], x[q[0]])}` : ''), m = q?.[1].mask ? { m: q[1].mask } : {}, a = index(was), b = index(now), gone = [...a].filter(([k]) => !b.has(k)).map(x => x[1]), fresh = [...b].filter(([k]) => !a.has(k)).map(x => x[1]);
     const short = list => list.slice(0, 12).map(line).join('; ') + (list.length > 12 ? ` и ещё ${list.length - 12}` : '');
     if (gone.length) out.push({ f: `${T.label}: убрано`, a: short(gone), b: '—', ...m }); if (fresh.length) out.push({ f: `${T.label}: добавлено`, a: '', b: short(fresh), ...m });
@@ -529,6 +530,7 @@ const CHECK = {
     const m = monthOf(o.date), seen = new Set(), twice = o.lines.find(x => seen.has(x.employee) || !seen.add(x.employee)); if (twice) fail(`${eng.name('employee', twice.employee)} в табеле указан дважды`);
     for (const d of eng.list('tabel', x => x.id !== o.id && monthOf(x.date) === m)) { const hit = d.lines.find(x => seen.has(x.employee)); if (hit) fail(`${eng.name('employee', hit.employee)} уже есть в другом табеле за этот месяц: ${d.no}`); }
   },
+  budget(o, prev, eng) { if (!/^20\d\d$/.test(o.year)) fail('Год — четыре цифры, например 2027'); if (o.main) for (const x of eng.list('budget', x => x.main && x.year === o.year && x.id !== o.id)) eng.quiet('budget', x.id, { main: false }); },
   opening(o, prev, eng) { if (!Object.keys(KINDS.opening.tables).some(t => o[t].length)) fail('Все таблицы пустые'); },
   batch(o) { if (o.date > today()) fail('Нельзя списать сырьё будущим числом'); },
   output(o) { if (o.date > today()) fail('Нельзя выпустить продукцию будущим числом'); for (const x of o.lines) if (!(x.q1 || x.q2 || x.bad)) fail('Укажите объём выпуска'); },
