@@ -15,7 +15,7 @@ import { FILE_MAX, parent } from '../app/core/talk.js';
 import { binOk, fail, nowISO, norm, uid } from '../app/core/util.js';
 import { Auth, goodPass } from './auth.js';
 
-export const VERSION = '1.0.0';
+export const VERSION = '2.0.0';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon' };
 const HEAD = {
   'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
