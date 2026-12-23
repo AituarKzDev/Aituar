@@ -37,13 +37,24 @@ export function lotBook(eng) {
     return { lots, by };
   });
 }
-/** Пробы по продукции, по дате. */
-const labs = eng => eng.memo('labs', () => { const m = new Map(); for (const l of eng.list('lab')) { const a = m.get(l.item); if (a) a.push(l); else m.set(l.item, [l]); } for (const a of m.values()) a.sort((x, y) => cmp(x.date, y.date) || cmp(x.no, y.no)); return m; });
+/** Пробы по продукции, по дате: все, годные отдельно и свои у каждого выпуска. */
+const labs = eng => eng.memo('labs', () => {
+  const m = new Map(), pair = new Map(); for (const x of eng.list('item')) if (x.pair && !pair.has(x.pair)) pair.set(x.pair, x.id);
+  for (const l of eng.list('lab')) { const a = m.get(l.item); if (a) a.all.push(l); else m.set(l.item, { all: [l], own: new Map() }); }
+  for (const a of m.values()) { a.all.sort((x, y) => cmp(x.date, y.date) || cmp(x.no, y.no)); a.ok = a.all.filter(l => l.res === 'ok'); for (const l of a.all) if (l.output) { const o = a.own.get(l.output); if (o) o.push(l); else a.own.set(l.output, [l]); } }
+  return { m, pair };
+});
+/** Сколько проб не позже даты: список стоит по датам, поэтому ищем делением пополам — партий за годы тысячи. */
+const upto = (a, d) => { let i = 0, j = a.length; while (i < j) { const k = (i + j) >> 1; if (a[k].date <= d) i = k + 1; else j = k; } return i; };
+/** Ближайшая по дате проба, но не позже till; до и после одинаково близко — берём ту, что позже. */
+const near = (a, date, till) => {
+  const i = upto(a, date < till ? date : till), was = a[i - 1] || null, next = date < till && a[i] && a[i].date <= till ? a[upto(a, a[i].date) - 1] : null;
+  return was && next ? (diffDays(date, next.date) <= diffDays(was.date, date) ? next : was) : was || next;
+};
 /** Проба партии: своя, а если эту партию не испытывали — ближайшая по дате годная проба той же продукции. */
 export function testOf(eng, item, out, date, till = '9999') {
-  const one = eng.list('item', x => x.pair === item)[0]?.id, all = labs(eng).get(item) || labs(eng).get(one) || [], own = out ? all.filter(l => l.output === out) : [];
-  if (own.length) return { lab: own.filter(l => l.res === 'ok').at(-1) || own.at(-1), own: true };
-  let best = null; for (const l of all) if (l.res === 'ok' && l.date <= till && (!best || Math.abs(diffDays(l.date, date)) <= Math.abs(diffDays(best.date, date)))) best = l; return { lab: best, own: false };
+  const { m, pair } = labs(eng), L = m.get(item) || m.get(pair.get(item)), own = out && L?.own.get(out);
+  return own ? { lab: own.filter(l => l.res === 'ok').at(-1) || own.at(-1), own: true } : { lab: L ? near(L.ok, date, till) : null, own: false };
 }
 /** Состав отгрузки (или рекламации по ней): партии, смена, автоклав, мастер, проба. */
 export function lotsFor(eng, kind, id) {

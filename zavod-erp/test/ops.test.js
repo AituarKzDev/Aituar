@@ -1,9 +1,9 @@
 // Партии, рекламации, рейсы перевозчиков, подотчётные деньги и обновление старой базы.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { r2, r3, sum, setToday } from '../app/core/util.js';
+import { r2, r3, sum, cmp, addDays, diffDays, setToday } from '../app/core/util.js';
 import { upgrade } from '../app/core/upgrade.js';
-import { lotBook, lotsFor } from '../app/core/lots.js';
+import { lotBook, lotsFor, testOf } from '../app/core/lots.js';
 import { plant, fill, balanced } from './plant.js';
 
 const rep = (p, name, params = {}, who = 'admin') => p.call('report', { name, params }, who);
@@ -98,6 +98,19 @@ test('подотчёт: выдали, отчитался, вернул оста�
   setToday('2026-11-20'); eng.version++; add('payout', { date: '2026-10-01', account: 'acc-cash', article: 'ar-advance', employee: e.id, sum: 50000 }); assert.ok(call('home', {}).todo.some(z => z.text.startsWith('Не отчитались')));
   const step = m => call('work', { name: 'close', month: m }).steps.find(x => x.id === 'advance'); assert.equal(step('2026-10').state, 'tip', 'выдали в этом месяце'); assert.match(step('2026-10').text, /45.000/); assert.equal(step('2026-09').state, 'ok'); assert.equal(step('2026-08'), undefined);
   assert.throws(() => rep(p, 'advances', {}, 'sales'), /доступ|прав/i);
+});
+
+test('ближайшая проба ОТК: быстрый поиск даёт то же, что простой перебор', () => {
+  const { eng } = plant(); let z = 7; const R = n => (z = (z * 1103515245 + 12345) % 2147483648) % n;
+  const slow = (labs, out, date, till) => {
+    const own = labs.filter(l => out && l.output === out); if (own.length) return own.filter(l => l.res === 'ok').at(-1) || own.at(-1);
+    let best = null; for (const l of labs) if (l.res === 'ok' && l.date <= till && (!best || Math.abs(diffDays(l.date, date)) <= Math.abs(diffDays(best.date, date)))) best = l; return best;
+  };
+  for (let t = 0; t < 40; t++) {
+    const labs = Array.from({ length: R(14) }, (_, i) => ({ id: `l${t}-${i}`, no: 'ЛБ-' + String(R(40)).padStart(3, '0') + i, date: addDays('2026-05-01', R(25)), item: 'it-b200', res: R(3) ? 'ok' : 'bad', output: R(4) ? null : 'o' + R(5) }));
+    eng.data.lab.clear(); for (const l of labs) eng.data.lab.set(l.id, l); eng.version++; labs.sort((a, b) => cmp(a.date, b.date) || cmp(a.no, b.no));
+    for (let k = 0; k < 40; k++) { const out = R(3) ? null : 'o' + R(6), date = addDays('2026-04-26', R(35)), till = addDays(date, R(12) - 3); assert.equal(testOf(eng, 'it-b200', out, date, till).lab, slow(labs, out, date, till)); }
+  }
 });
 
 test('старая база получает новые статьи один раз, удалённые руками не возвращаются', () => {
