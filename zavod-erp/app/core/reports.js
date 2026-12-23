@@ -312,7 +312,7 @@ const byEq = by(downs, d => d.eq + '|' + d.why);
         const di = isCash(x.dr) && (!p.account || x.a.account === p.account), ci = isCash(x.cr) && (!p.account || x.b.account === p.account);
         if (di && ci) continue; if (!di && !ci) continue;
         const v = di ? x.v : -x.v;
-        if (x.date < pr.from) { open = r2(open + v); continue; } if (x.date > pr.to) continue;
+        if (x.date > pr.to) continue; if (x.date < pr.from || x.kind === 'opening') { open = r2(open + v); continue; } // ввод остатков — не приход
         close = r2(close + v);
         const art = x.a.article || x.b.article, key = art || (x.cr === '1210' || x.dr === '1210' ? 'клиенты' : x.dr === '3310' ? 'поставщики' : x.dr === '3350' ? 'зарплата' : 'прочее'), a = e.get('article', art)?.act || 'oper';
         if (v > 0) { acc(inn, key, v); acc(ti, ax.key(x.date), v); acts[a][0] += v; } else { acc(out, key, -v); acc(to, ax.key(x.date), -v); acts[a][1] -= v; }

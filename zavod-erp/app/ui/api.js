@@ -46,8 +46,8 @@ const demo = {
     const now = kept?.now || nowISO().slice(0, 16); this.now = now; this.over = new Map(); this.log = kept?.log || [];
     const eng = this.eng = new Engine(null); D.seedDemo(eng, { now });
     if (kept) { eng.load(kept.objs.map(([kind, obj]) => ({ kind, obj })), true); for (const [k, o] of kept.objs) this.over.set(k + ':' + o.id, [k, o]); }
-    const keep = later(() => local.set('demo', { day: today(), now, objs: [...this.over.values()], log: this.log.slice(-400) }) || (this.full = true), 400);
-    eng.store = { save: (list, a) => { for (const [k, o] of list) this.over.set(k + ':' + o.id, [k, o]); for (const x of [].concat(a || [])) this.log.push({ ...x, n: this.log.length + 1 }); keep(); } };
+    let wait = false; const keep = later(() => { wait = false; return local.set('demo', { day: today(), now, objs: [...this.over.values()], log: this.log.slice(-400) }) || (this.full = true); }, 400); addEventListener('pagehide', () => wait && keep.now());
+    eng.store = { save: (list, a) => { for (const [k, o] of list) this.over.set(k + ':' + o.id, [k, o]); for (const x of [].concat(a || [])) this.log.push({ ...x, n: this.log.length + 1 }); wait = true; keep(); } };
     eng.onChange = c => setTimeout(() => emit('change', c));
     this.svc = new Service(eng, { binOk, info: () => ({ mode: 'demo', version: 'демо' }), audit: q => this.log.filter(x => (!q.kind || x.kind === q.kind) && (!q.id || x.id === q.id) && (!q.user || x.user === q.user) && (!q.before || x.n < q.before)).slice(-(q.limit || 100)).reverse() });
     this.users = D.DEMO_USERS.map(([id, , login]) => eng.get('user', id)).filter(Boolean);

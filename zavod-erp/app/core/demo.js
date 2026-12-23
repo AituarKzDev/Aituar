@@ -313,6 +313,8 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
     say('partner', o => o.id === 'c-alfa', [[70, 'u-acc', ['u-s1'], 'Просят счета до 25 числа, иначе оплата уходит на следующий месяц.', true]]);
     say('receipt', o => o.lines.some(l => l.item === 'it-sand'), [[26, 'u-pr', ['u-sup'], 'Песок пришёл влажнее обычного, воду в замесе уменьшили. Попросите поставщика закрывать кузов.']]);
     budgets(eng, T, S);
+    for (const [i, name, spec, by] of [[1, 'Маржа по менеджерам и клиентам', { src: 'sales', rows: ['manager', 'partner'], meas: ['rev', 'margin', 'mpct', 'vol'] }, 'u-dir'], [2, 'Расходы завода по месяцам', { src: 'costs', rows: ['dept', 'article'], col: 'month', meas: ['sum'] }, 'u-acc'], [3, 'Цены на сырьё по месяцам', { src: 'buys', rows: ['item', 'partner'], col: 'month', meas: ['price'], filt: { itype: ['material'] } }, 'u-sup']])
+      eng.save('view', { id: 'view-' + i, name, spec: { col: null, filt: {}, sort: null, top: 0, period: 'year', ...spec }, all: true }, { trusted: true, user: eng.get('user', by) });
     // прошлые месяцы закрыты, последний ждёт бухгалтера — чтобы был виден помощник закрытия месяца
     const lock = addMonths(monthOf(T), -1) + '-01'; if (lock > S0) eng.patch('org', 'main', { lock }, { trusted: true });
   }, 'Демо-данные');

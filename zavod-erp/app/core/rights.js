@@ -4,7 +4,7 @@ import { KINDS } from './schema.js';
 const cat = ks => ks.split(' ');
 const grant = (map, ks, ops) => { for (const k of cat(ks)) map[k] = ops; return map; };
 const g = (...pairs) => { const m = {}; for (const [ks, ops] of pairs) grant(m, ks, ops); return m; };
-const ALL = Object.keys(KINDS).filter(k => !KINDS[k].sys).join(' ');
+const ALL = Object.keys(KINDS).filter(k => !KINDS[k].sys && !KINDS[k].aux).join(' ');
 
 export const ROLES = {
   admin: { name: 'Администратор', about: 'Всё, включая пользователей, настройки и резервные копии', can: g([ALL, 'rwpd']), see: ['cost', 'salary'], reports: '*', force: true },

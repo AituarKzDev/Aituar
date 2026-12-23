@@ -3,6 +3,7 @@ import { h, icon, put, btn, menu, toast, oops, $, $$, local, later, spinner, dia
 import { S, T, call, on, emit, boot } from './api.js';
 import { KINDS } from '../core/schema.js';
 import { can, canReport, isBoss, ROLES } from '../core/rights.js';
+import { CUBES, allowed } from '../core/cube.js';
 import { REPORTS } from '../core/reports.js';
 import { count, norm } from '../core/util.js';
 import { BRAND, logo } from './brand.js';
@@ -11,7 +12,7 @@ import { BRAND, logo } from './brand.js';
 export const WORK = { funnel: ['Воронка продаж', 'funnel', 'deal'], ship: ['Доска отгрузок', 'truck', 'shipment'], plan: ['План и автоклавы', 'calendar', 'plan'], supply: ['Что закупить', 'cart', 'purchase'], bank: ['Выписка банка', 'bank', 'payin', 'p'], sale: ['Быстрая продажа', 'bolt', 'order', 'w'], close: ['Закрытие месяца', 'lock', 'opening', 'p'] };
 export const ADMIN = { import: ['Загрузка из Excel', 'excel', u => can(u, 'partner', 'w') || can(u, 'item', 'w')], fields: ['Свои поля', 'edit', isBoss], log: ['Журнал действий', 'history', isBoss], dupes: ['Объединение дублей', 'people', u => isBoss(u) || u.role === 'accountant'], backup: ['Резервные копии', 'db', u => u.role === 'admin' && S.mode === 'server'], help: ['Как пользоваться', 'info', () => true] };
 const MENU = [
-  ['Главное', 'home', ['home', 'l-task', 'r-top10']],
+  ['Главное', 'home', ['home', 'l-task', 'c-new', 'r-top10']],
   ['Продажи', 'order', ['w-funnel', 'w-sale', 'l-deal', 'l-order', 'l-partner', 'l-contract', 'l-price', 'r-debts', 'r-recon', 'r-sales', 'r-portfolio', 'r-funnel', 'r-clients', 'r-abc', 'r-planfact']],
   ['Склад и отгрузка', 'truck', ['w-ship', 'l-shipment', 'r-stock', 'r-stale', 'r-moves', 'l-return', 'l-palret', 'r-pallets', 'l-inventory', 'l-transfer', 'l-writeoff', 'l-vehicle', 'l-warehouse']],
   ['Производство', 'factory', ['w-plan', 'l-plan', 'l-batch', 'l-load', 'l-output', 'l-lab', 'l-downtime', 'l-repair', 'l-meter', 'r-output', 'r-materials', 'r-autoclaves', 'r-energy', 'r-cost', 'l-recipe', 'l-equipment']],
@@ -25,6 +26,7 @@ export function pageInfo(route) {
   const [t, name] = route.split('-');
   if (route === 'home') return { label: 'Рабочий стол', ic: 'home', ok: true };
   if (t === 'l') return { label: KINDS[name]?.many, ic: KINDS[name]?.icon, ok: can(S.user, name) };
+  if (t === 'c') return { label: route === 'c-new' ? 'Конструктор отчётов' : names()[route] || 'Мой отчёт', ic: 'chart', ok: Object.keys(CUBES).some(k => allowed(S.user, k)) };
   if (t === 'r') return { label: REPORTS[name]?.title, ic: 'chart', ok: canReport(S.user, name) };
   if (t === 'w') { const x = WORK[name]; return { label: x?.[0], ic: x?.[1], ok: x && can(S.user, x[2], x[3] || 'r') }; }
   if (t === 's') { const x = ADMIN[name]; return { label: x?.[0], ic: x?.[1], ok: x && x[2](S.user) }; }
@@ -48,7 +50,7 @@ export function go(route, opts) {
 /** Ссылка из отчёта или рабочего стола: {kind,id} | {list,where} | {report,params} | {work}. */
 export function open(x) {
   if (!x) return; if (x.kind === 'close') return go('r-entries', { params: { from: x.id + '-01', to: x.id + '-31' } });
-  if (x.page) return go(x.page); if (x.kind) { if (!can(S.user, x.kind)) return toast('Нет доступа к этому документу', 'info'); return go(`d-${x.kind}-${x.id}`, x.sub ? { sub: x.sub } : undefined); }
+  if (x.page) return go(x.page, x.spec ? { spec: x.spec } : undefined); if (x.kind) { if (!can(S.user, x.kind)) return toast('Нет доступа к этому документу', 'info'); return go(`d-${x.kind}-${x.id}`, x.sub ? { sub: x.sub } : undefined); }
   if (x.list) return go('l-' + x.list, { where: x.where, from: x.from, to: x.to, all: true }); if (x.report) return go('r-' + x.report, { params: x.params || {} }); if (x.work) return go('w-' + x.work);
 }
 let seq = 0;
@@ -58,7 +60,7 @@ export const create = (kind, opts = {}) => go(`n-${kind}-${Date.now().toString(3
 function add(route, opts = {}, lazy) {
   const p = parse(route), info = pageInfo(route), card = p.type === 'd' || p.type === 'n', el = h('section.view', { hidden: true, 'aria-label': info.label });
   const t = { route, ...p, opts, el, title: names()[route] || (card ? KINDS[p.name]?.one : info.label) || '…', ic: card ? KINDS[p.name]?.icon : info.ic, dirty: false, stale: false, used: 0, scroll: 0, keys: {} };
-  t.setTitle = (title, ic) => { t.title = title; if (ic) t.ic = ic; if (t.type === 'd') keepTitle(t.route, title); paint(); }; t.setDirty = d => { if (t.dirty !== !!d) { t.dirty = !!d; paint(); } keep(); };
+  t.setTitle = (title, ic) => { t.title = title; if (ic) t.ic = ic; if (t.type === 'd' || t.type === 'c') keepTitle(t.route, title); paint(); }; t.setDirty = d => { if (t.dirty !== !!d) { t.dirty = !!d; paint(); } keep(); };
   /** Новый документ записан — вкладка получает постоянный адрес. */
   t.rename = r => { const old = tabs.find(x => x.route === r && x !== t); if (old) drop(old); t.route = r; Object.assign(t, parse(r)); if (cur === t) history.replaceState(null, '', '#' + r); save(); };
   /** Содержимое. Вкладки, оставшиеся с прошлого раза, загружаются, только когда на них перейдут. */
@@ -71,7 +73,7 @@ function add(route, opts = {}, lazy) {
   return t;
 }
 /** Раздел меню, к которому относится страница: у документа — его список. */
-const nearest = t => (t.type === 'd' || t.type === 'n') && t.route !== 'd-org-main' ? 'l-' + t.name : t.route;
+const nearest = t => (t.type === 'd' || t.type === 'n') && t.route !== 'd-org-main' ? 'l-' + t.name : t.type === 'c' ? 'c-new' : t.route;
 function show(t) {
   closePop(); if (cur && cur !== t) { cur.scroll = main.scrollTop; cur.el.hidden = true; } const same = cur === t; cur = t; t.used = ++seq; t.el.hidden = false; t.load?.(); if (!same) main.scrollTop = t.scroll;
   if (location.hash.slice(1) !== t.route) history.pushState(null, '', '#' + t.route);

@@ -6,6 +6,7 @@ import { calc, defaults, vatOn, listPrice, needFor, isM3, palletsFor } from './r
 import { can, sees, closed, canReport, isBoss, ROLES } from './rights.js';
 import { TAXES, taxName, taxTill, payRates, yearBefore, staffPay, staffDue, fillTabel, avgDay, normOf, workDays, parseMarks } from './pay.js';
 import { fillBudget } from './budget.js';
+import { runCube, cubeVals, cubeDocs, tidy, menuOf, allowed, SAMPLES } from './cube.js';
 import { actsFor } from './acts.js';
 import { REPORTS } from './reports.js';
 import { Work } from './work.js';
@@ -525,6 +526,16 @@ const API = {
     return { rows: out };
   },
   home(p, user) { return this.work.home(user); },
+  /** Конструктор отчётов: настройки, готовая таблица, значения для отбора, документы за цифрой, сохранённые варианты. */
+  cube({ spec }, user) { this.eng.ledger.ensure(); return runCube(this.eng, spec || {}, user); },
+  cubevals(p, user) { this.eng.ledger.ensure(); return cubeVals(this.eng, p, user); },
+  cubedocs(p, user) { this.eng.ledger.ensure(); return cubeDocs(this.eng, p, user); },
+  views(p, user) { const mine = v => v._by === user.id; return { menu: menuOf(user), samples: SAMPLES.filter(([, s]) => allowed(user, s.src)).map(([name, spec]) => ({ name, spec })), rows: this.eng.list('view', v => (v.all || mine(v)) && allowed(user, v.spec?.src)).map(v => ({ id: v.id, name: v.name, spec: v.spec, all: !!v.all, mine: mine(v) || isBoss(user), by: this.eng.name('user', v._by) })).sort((a, b) => cmp(a.name, b.name)) }; },
+  viewsave({ id, name, spec, all }, user) {
+    const s = tidy(spec, user), was = id && this.eng.get('view', id), t = String(name || '').trim().slice(0, 80); if (!t) fail('Назовите отчёт', { code: 'fields', fields: { name: 'Пусто' } }); if (was && was._by !== user.id && !isBoss(user)) fail('Это чужой отчёт. Сохраните его под другим названием.', { code: 'rights' });
+    return { id: this.eng.save('view', { ...(was ? { ...was } : {}), name: t, spec: s, all: !!all }, { user }).id };
+  },
+  viewdel({ id }, user) { const v = this.eng._need('view', id); if (v._by !== user.id && !isBoss(user)) fail('Это чужой отчёт', { code: 'rights' }); this.eng.remove('view', id, { user }); return { ok: true }; },
   /** Обсуждение, файлы, уведомления. */
   ...Object.fromEntries(Object.entries(TALK_API).map(([k, f]) => [k, function (p, user) { return f.call(this, p, user, need); }])),
   /** Похожие контрагенты и их объединение. */

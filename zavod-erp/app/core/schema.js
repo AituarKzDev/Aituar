@@ -460,6 +460,8 @@ export const KINDS = {
 const j = label => ({ t: 'j', label });
 KINDS.note = { type: 'cat', sys: 1, one: 'Сообщение', many: 'Сообщения', icon: 'chat', title: () => 'Сообщение', fields: { of: s('К чему', { req: 1 }), text: tx('Текст', { req: 1 }), to: j('Кому'), at: j('Упомянуты'), seen: j('Прочитали'), auto: b('Сообщает программа') }, form: [], list: [] };
 KINDS.file = { type: 'cat', sys: 1, one: 'Файл', many: 'Файлы', icon: 'clip', fields: { of: s('К чему', { req: 1 }), name: s('Имя', { req: 1 }), size: i('Размер'), mime: s('Вид') }, form: [], list: [] };
+/** Сохранённые настройки конструктора отчётов: у каждого свои, общие видны всем. Открываются только через сам конструктор. */
+KINDS.view = { type: 'cat', aux: 1, one: 'Сохранённый отчёт', many: 'Мои отчёты', icon: 'chart', fields: { name: s('Название', { req: 1, max: 80 }), spec: j('Настройки'), all: b('Виден всем') }, form: [], list: [] };
 
 for (const [k, K] of Object.entries(KINDS)) {
   K.kind = k;
