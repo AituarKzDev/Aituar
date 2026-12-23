@@ -2,7 +2,7 @@
 // Программа «проживает» три-четыре месяца работы завода день за днём, чтобы было что посмотреть.
 import { fillBudget, MM } from './budget.js';
 import { today, nowISO, addDays, addHours, addMonths, monthOf, monthEnd, weekday, r2, r3, sum, fdate, fmonth } from './util.js';
-import { calc, vatOn } from './rules.js';
+import { calc, vatOn, vatPart } from './rules.js';
 import { seedBase } from './seed.js';
 import { accrue, payRates, planOf, daysOf, tally, workDays, taxName, HELD, OVER } from './pay.js';
 
@@ -38,7 +38,7 @@ const CLIENTS = [
 const SUPPLIERS = [
   ['p-cem', 'Цемент-Снаб (пример)', 10], ['p-lime', 'Известь и Гипс (пример)', 14], ['p-sand', 'Песчаный карьер (пример)', 7], ['p-chem', 'ХимПаста (пример)', 0],
   ['p-pack', 'УпакМаркет (пример)', 7], ['p-pal', 'Поддон-Сервис (пример)', 7], ['p-glue', 'Сухие смеси (пример)', 10], ['p-power', 'Энергосбыт (пример)', 10], ['p-gas', 'Газоснабжение (пример)', 10], ['p-water', 'Водоканал (пример)', 10],
-  ['p-auto', 'Автоперевозки (пример)', 5], ['p-rem', 'РемСервис (пример)', 7], ['p-adv', 'Рекламное агентство (пример)', 0], ['p-net', 'Связь и интернет (пример)', 0], ['p-bank', 'Банк, кредит (пример)', 0],
+  ['p-auto', 'Автоперевозки (пример)', 14], ['p-rem', 'РемСервис (пример)', 7], ['p-adv', 'Рекламное агентство (пример)', 0], ['p-net', 'Связь и интернет (пример)', 0], ['p-bank', 'Банк, кредит (пример)', 0],
 ];
 // сырьё: партия, точка заказа, срок поставки, поставщик, цена с НДС, остаток на начало
 const MAT = {
@@ -54,8 +54,20 @@ const STAFF = [
 ];
 /** Льготы для примера: пенсионер, инвалидность III группы, родился до 1975 года. */
 const PERKS = { 'Кладовщик': { cat: 'pens', born: '1961-05-14' }, 'Электрик': { cat: 'inv3', born: '1984-02-20' }, 'Слесарь-механик': { born: '1972-08-03' } };
+/** Цена рейса длинномера у перевозчика, с НДС. */
+const TRIP = 42000;
 const N = { 'it-b100': 1.2, 'it-b200': 1.2, 'it-b250': 1.125 }, BL = Object.keys(N);
 
+// жалобы клиентов: дней назад, на что, поддонов, где случилось, решение, состояние, что говорит клиент, что выяснили
+const CLAIMS = [
+  [61, 'chip', 1, 'load', 'disc', 'done', 'Сколы на углах у верхнего ряда, прислали фото', 'Задели вилами при погрузке. С водителем погрузчика провели инструктаж.'],
+  [47, 'crack', 2, 'plant', 'replace', 'done', 'Трещины по всей высоте блока, около сорока штук', 'Массив рано вынули из автоклава. Проверили режим запарки, вернули выдержку 11,5 часа.'],
+  [31, 'wet', 3, 'client', 'none', 'deny', 'Блоки мокрые, плёнка порвана', 'Поддоны две недели стояли на объекте без навеса. При отгрузке плёнка была целая, есть фото с ворот.'],
+  [18, 'count', 1, 'load', 'disc', 'done', 'Не хватает одного поддона', 'По записи с ворот погрузили на поддон меньше, чем в накладной.'],
+  [6, 'size', 2, null, null, 'new', 'Толщина блока гуляет на 3 мм, кладка идёт волной', null],
+  [4, 'chip', 1, 'road', 'disc', 'agree', 'На кочках поддон съехал, побиты нижние ряды', 'Водитель плохо закрепил груз. Перевозчика предупредили.'],
+  [1, 'crack', 1, null, null, 'check', 'Несколько блоков раскололись при разгрузке', null],
+];
 /** Наполнить пустую базу демо-данными. now — «который сейчас час» для автоклавов. */
 export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
   const T = today(), S0 = addMonths(monthOf(T), -3) + '-01';
@@ -82,7 +94,7 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
       return c;
     });
     S('partner', { id: 'c-alfa2', name: 'Альфа Инвест', form: 'too', role: 'client', bin: '000000000299', head: 'c-alfa', manager: 'u-s1', terms: 'prepay', note: 'Входит в группу «Альфа Строй»' });
-    for (const [id, name, model, type, driver, pal, tons] of [['v-1', '001 DMO 01', 'MAN', 'long', 'Водитель Первый', 28, 22], ['v-2', '002 DMO 01', 'Volvo', 'long', 'Водитель Второй', 28, 22], ['v-3', '003 DMO 01', 'Hino', 'manip', 'Водитель Третий', 12, 10], ['v-4', '004 DMO 01', 'КамАЗ', 'truck', 'Водитель Четвёртый', 14, 10]]) S('vehicle', { id, name, model, type, driver, pal, tons, own: id === 'v-3', carrier: id === 'v-3' ? null : 'p-auto', phone: '+7 700 000 05 0' + id.slice(2) });
+    for (const [id, name, model, type, driver, pal, tons] of [['v-1', '001 DMO 01', 'MAN', 'long', 'Водитель Первый', 28, 22], ['v-2', '002 DMO 01', 'Volvo', 'long', 'Водитель Второй', 28, 22], ['v-3', '003 DMO 01', 'Hino', 'manip', 'Водитель Третий', 12, 10], ['v-4', '004 DMO 01', 'КамАЗ', 'truck', 'Водитель Четвёртый', 14, 10]]) S('vehicle', { id, name, model, type, driver, pal, tons, own: id === 'v-3', ...(id === 'v-3' ? {} : { carrier: 'p-auto', rate: id === 'v-4' ? 30000 : TRIP, rateVat: true }), phone: '+7 700 000 05 0' + id.slice(2) });
     S('equipment', { ...eng.get('equipment', 'eq-ak1'), _at: S0 + 'T08:00:00' }); S('equipment', { ...eng.get('equipment', 'eq-ak2') });
     for (const [id, name, type, every] of [['eq-mix', 'Смеситель', 'mixer', 14], ['eq-cut', 'Линия резки', 'cut', 30], ['eq-mill', 'Шаровая мельница', 'mill', 60], ['eq-boil', 'Паровой котёл', 'boiler', 90]]) S('equipment', { id, name, type, every, state: 'ok' });
     for (const [name, start, cost, months, worn, dept] of [['Производственный корпус', '2022-06-01', 310e6, 300, 52e6, 'prod'], ['Автоклавы (2 шт.)', '2023-03-01', 260e6, 120, 90e6, 'prod'], ['Линия дозирования и резки', '2023-03-01', 190e6, 120, 66e6, 'prod'], ['Погрузчик вилочный', '2024-05-01', 14e6, 60, 6e6, 'sales'], ['Офис: мебель и техника', '2024-05-01', 4.8e6, 48, 2.7e6, 'admin']]) S('asset', { id: 'as-' + (++n), name, start, cost, months, worn, dept, inv: 'ОС-' + n });
@@ -112,7 +124,7 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
     // ————— день за днём —————
     const orders = [], queue = [], bills = [], arrivals = [], pours = [];
     const vq = {}, qOf = m => `${m.slice(0, 4)}-${Math.ceil(m.slice(5, 7) / 3)}`;
-    let bank = 38500000, cash = 640000, outVat = 0, inVat = 0, monthVol = 0, delivVol = 0, prevTax = null, meters = { el: 412300, gas: 988100, water: 15230 };
+    let bank = 38500000, cash = 640000, outVat = 0, inVat = 0, monthVol = 0, trips = 0, prevTax = null, meters = { el: 412300, gas: 988100, water: 15230 };
     const pay = (d, time, o) => { put('payout', d, time, { date: d, state: 'paid', posted: true, account: 'acc-bank', who: 'u-acc', doc: String(1000 + docs.length % 9000), ...o }, 'u-acc'); if ((o.account || 'acc-bank') === 'acc-bank') bank -= o.sum; else cash -= o.sum; };
     const bill = (d, partner, article, total, text, days) => { const o = { date: d, partner, posted: true, vat, inv: `№ ${ri(100, 999)} от ${fdate(d)}`, wh: 'wh-raw', due: addDays(d, days ?? 7), serv: [{ article, text, sum: total }], lines: [] }; calc('receipt', o, eng); inVat += o.vatSum; put('receipt', d, '17:10', o, 'u-acc'); bills.push({ due: o.due, partner, sum: total, text, ref: o.inv }); return o; };
     // табели: смены по графику, у кого-то отпуск, кто-то болел
@@ -157,21 +169,37 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
         else if (l.item === 'it-glue' ? raw['it-glue'] >= x.left[i] : lines.length) lines.push({ i, item: l.item, qty: x.left[i], price: l.price });
       });
       if (!lines.length || !(lines.some(l => N[l.item]) || x.left.every((q, i) => q <= 0 || !N[o.lines[i].item]))) return null; // без блоков — только если они уже вывезены
-      const vol = sum(lines, l => N[l.item] ? l.qty : 0), v = o.how === 'deliv' ? (c.form === 'fl' ? 'v-3' : pick(['v-1', 'v-2'])) : null, posted = state === 'done' || state === 'deliv';
-      const sh = { id: 'shipment-' + (++n), order: o.id, date: d, time, partner: c.id, contract: c.contract, wh: 'wh-fg', state, posted, how: o.how, vehicle: v, car: v ? eng.get('vehicle', v).name : `${ri(100, 999)} DMO 0${ri(1, 9)}`, driver: v ? eng.get('vehicle', v).driver : null, object: o.object, deliv: !o.deliv ? 0 : x.left.every((q, i) => q <= sum(lines.filter(l => l.i === i), l => l.qty) + 1e-6) ? r2(o.deliv - x.dsum) : Math.round(o.deliv * vol / o.vol / 100) * 100, withPal: true, palPrice: 2600, vat: o.vat, lines: lines.map(({ i, ...l }) => l) };
+      const vol = sum(lines, l => N[l.item] ? l.qty : 0), long = o.how === 'deliv' && c.form !== 'fl' ? pick(['v-1', 'v-2']) : 'v-3', v = o.how === 'deliv' ? (vol ? long : 'v-3') : null, posted = state === 'done' || state === 'deliv';
+      const sh = { id: 'shipment-' + (++n), order: o.id, date: d, time, partner: c.id, contract: c.contract, wh: 'wh-fg', state, posted, how: o.how, vehicle: v, car: v ? eng.get('vehicle', v).name : `${ri(100, 999)} DMO 0${ri(1, 9)}`, driver: v ? eng.get('vehicle', v).driver : null, object: o.object, ...(v && v !== 'v-3' ? { carrier: 'p-auto', trip: TRIP, tripVat: true } : {}), deliv: !o.deliv ? 0 : x.left.every((q, i) => q <= sum(lines.filter(l => l.i === i), l => l.qty) + 1e-6) ? r2(o.deliv - x.dsum) : Math.round(o.deliv * vol / o.vol / 100) * 100, withPal: true, palPrice: 2600, vat: o.vat, lines: lines.map(({ i, ...l }) => l) };
       calc('shipment', sh, eng);
       if (posted) {
         if (raw['it-pallet'] < sh.pal) return null;
         if (!c.days && x.paid + 1 < x.went + sh.pay) return null;
         if (c.days && (dueBy(c, d, 5).length || sum(c.debt, y => y.sum) + sh.pay > c.limit)) return null;
         for (const l of lines) { if (N[l.item]) fg[l.item] = r3(fg[l.item] - l.qty); else if (l.item === 'it-glue') raw['it-glue'] = r3(raw['it-glue'] - l.qty); }
-        raw['it-pallet'] -= sh.pal; c.pal += sh.pal; x.went = r2(x.went + sh.pay); outVat += sh.vatSum; if (o.how === 'deliv') delivVol += vol;
+        raw['it-pallet'] -= sh.pal; c.pal += sh.pal; x.went = r2(x.went + sh.pay); outVat += sh.vatSum; if (sh.trip) { trips += sh.trip; inVat += vatPart(sh.trip, sh.vat); }
         if (c.days) c.debt.push({ date: d, sum: sh.pay, order: o.id, due: addDays(d, c.days) });
       }
       x.dsum = r2(x.dsum + sh.deliv); for (const l of lines) x.left[l.i] = r3(x.left[l.i] - l.qty);
       if (posted && x.left.every(q => q <= 0)) o.state = 'done';
       put('shipment', d, time, sh, 'u-wh'); return sh;
     };
+
+    // рекламации и подотчётные деньги: по рабочим дням
+    const work = n => { let d = addDays(T, -n); while (weekday(d) > 4) d = addDays(d, -1); return d; }, later = [], sore = new Set();
+    const plaint = ([, what, k, cause, solve, state, text, found], d) => {
+      const s = docs.filter(({ kind, raw: x }) => kind === 'shipment' && x.posted && !x.claim && !sore.has(x.id) && x.date < d && x.date >= addDays(d, -9) && x.lines.some(l => N[l.item] && l.qty >= (k + 1) * N[l.item]) && (cause !== 'road' || x.how === 'deliv')).at(-1)?.raw; if (!s) return; sore.add(s.id);
+      const l = s.lines.find(l => N[l.item] && l.qty >= (k + 1) * N[l.item]), p = eng.get('partner', s.partner), c = C.find(c => c.id === s.partner), q = r3(k * N[l.item]), hot = ['done', 'deny'].includes(state);
+      const o = put('claim', d, '10:35', { id: 'claim-' + (++n), date: d, partner: s.partner, contract: s.contract, order: s.order, shipment: s.id, state, what, item: l.item, qty: q, text, found, cause, solve, sum: solve === 'disc' ? Math.round(q * l.price * (what === 'count' ? 1 : .6) / 1000) * 1000 : null, who: state === 'new' ? null : 'u-pr', due: addDays(d, 3), contact: p.contacts?.[0]?.name || null, phone: p.contacts?.[0]?.phone || p.phone, closed: hot ? addDays(d, 2) : null }, c.man);
+      if (state === 'done') later.push({ d: o.closed, run(at) {
+        const base = { claim: o.id, partner: s.partner, contract: s.contract, vat: s.vat, posted: true }; o.closed = at;
+        if (solve === 'disc') { const x = { ...base, date: at, type: 'disc', order: s.order, item: l.item, sum: o.sum, note: `Скидка по рекламации, отгрузка от ${fdate(s.date)}` }; calc('offset', x, eng); outVat -= x.vatSum; c.credit = r2(c.credit + o.sum); put('offset', at, '16:10', x, 'u-acc'); return true; }
+        if (fg[l.item] < q) return false; const x = { ...base, id: 'shipment-' + (++n), date: at, time: '15:30', wh: 'wh-fg', state: s.how === 'deliv' ? 'deliv' : 'done', how: s.how, vehicle: s.vehicle, car: s.car, driver: s.driver, object: s.object, carrier: s.carrier, trip: s.trip, tripVat: s.tripVat, deliv: 0, withPal: true, palPrice: 0, lines: [{ item: l.item, qty: q, price: 0 }], note: 'Замена по рекламации. Цена 0: клиент уже заплатил за эти блоки.' };
+        calc('shipment', x, eng); fg[l.item] = r3(fg[l.item] - q); raw['it-pallet'] -= x.pal; if (x.trip) { trips += x.trip; inVat += vatPart(x.trip, x.vat); } put('shipment', at, '15:30', x, 'u-wh'); return true;
+      } });
+    };
+    const lend = (d, employee, v, purpose) => { pay(d, '11:20', { account: 'acc-cash', article: 'ar-advance', employee, sum: v, purpose, doc: null }); return docs.at(-1).raw.id; };
+    const report = (d, employee, payout, lines, posted = true) => { const o = { date: d, employee, payout, wh: 'wh-raw', posted, lines }; calc('advrep', o, eng); put('advrep', d, '16:45', o, posted ? 'u-acc' : 'u-sup'); return o.total; };
 
     for (let d = S0; d <= T; d = addDays(d, 1)) {
       const wd = weekday(d), day = Number(d.slice(8)), last = d === monthEnd(d), sun = wd === 6;
@@ -220,6 +248,12 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
         put('payin', d, `1${ri(1, 6)}:${ri(10, 59)}`, { date: d, account: 'acc-bank', sum: v, partner: c.id, contract: c.contract, article: 'ar-payin', posted: true, doc: String(ri(100, 9999)), order: by.length === 1 && m.size === 1 ? by[0][0] : null, lines: by.length > 1 && m.size === by.length ? by.map(([order, q]) => ({ order, contract: c.contract, sum: q })) : [], purpose: 'Оплата по договору за газобетонные блоки, в т. ч. НДС' }, 'u-acc');
       }
       if (d === addDays(T, -26)) { bank += 12000000; omega.credit = r2(omega.credit + 12000000); put('payin', d, '12:40', { date: d, account: 'acc-bank', sum: 12000000, partner: omega.id, contract: omega.contract, article: 'ar-payin', posted: true, doc: '7781', purpose: 'Предоплата за газобетонные блоки, 2-я очередь' }, 'u-acc'); }
+      // раз в две недели второй сорт забирают за полцены со скидкой, деньги сразу
+      if ((day === 9 || day === 24) && b2 >= 12) {
+        const c = C.find(c => c.id === (day === 9 ? 'c-baza' : 'c-ipo')), q = r3(Math.floor(b2 / 1.2) * 1.2), o = { id: 'order-' + (++n), date: d, partner: c.id, contract: c.contract, manager: c.man, state: 'done', ship: d, how: 'self', deliv: 0, byList: true, withPal: true, palPrice: 2600, vat: vatOn(eng.org, d), note: 'Второй сорт', lines: [{ item: 'it-b2', qty: q }] };
+        calc('order', o, eng); put('order', d, '09:20', o, c.man); bank += o.pay; put('payin', d, '10:05', { date: d, account: 'acc-bank', sum: o.pay, partner: c.id, contract: c.contract, order: o.id, posted: true, article: 'ar-payin', purpose: `Оплата за газоблок II сорт по счёту от ${fdate(d)}, в т. ч. НДС` }, 'u-acc');
+        let left = q; for (let h = 11; left > 0; h++) { const x = Math.min(left, 33.6), sh = { id: 'shipment-' + (++n), order: o.id, date: d, time: `${h}:20`, partner: c.id, contract: c.contract, wh: 'wh-fg', state: 'done', posted: true, how: 'self', car: `52${h} DMO 01`, withPal: true, palPrice: 2600, vat: o.vat, lines: [{ item: 'it-b2', qty: x, price: o.lines[0].price }] }; calc('shipment', sh, eng); left = r3(left - x); b2 = r3(b2 - x); raw['it-pallet'] -= sh.pal; c.pal += sh.pal; outVat += sh.vatSum; put('shipment', d, `${h}:20`, sh, 'u-wh'); }
+      }
       // новые заказы и отгрузка
       const backlog = () => sum(orders.filter(x => x.o.state === 'work'), x => sum(x.o.lines, (l, i) => N[l.item] ? x.left[x.o.lines.indexOf(l)] : 0));
       for (let g = 0; g < 5 && backlog() < 470 + (sun ? -200 : 0); g++) newOrder(d);
@@ -232,12 +266,18 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
         }
         if (vol >= goal) break;
       }
+      // жалобы клиентов и деньги под отчёт
+      for (const x of CLAIMS) if (d === work(x[0])) plaint(x, d);
+      for (const x of later.filter(x => !x.ok && x.d <= d)) x.ok = x.run(d);
+      if (d === work(52)) { const p = lend(d, 'e-20', 150000, 'Под отчёт: мелкие закупки'); later.push({ d: work(48), run: at => { const v = report(at, 'e-20', p, [{ date: at, doc: 'Чек', text: 'Бумага, картриджи', article: 'ar-office', sum: 38500 }, { date: at, doc: 'Накладная', text: 'Струны для резки, магазин', item: 'it-string', qty: 10, sum: 26000 }, { date: at, doc: 'Билеты', text: 'Поездка к поставщику', article: 'ar-other', sum: 12000 }]); cash += 150000 - v; put('payin', at, '17:05', { date: at, account: 'acc-cash', sum: 150000 - v, article: 'ar-advance', acc: '1250', employee: 'e-20', posted: true, purpose: 'Возврат неизрасходованных денег' }, 'u-acc'); return true; } }); }
+      if (d === work(39)) lend(d, 'e-12', 80000, 'Под отчёт: запчасти для погрузчика');
+      if (d === work(7)) { const p = lend(d, 'e-15', 40000, 'Под отчёт: солярка и мойка погрузчика'); later.push({ d: work(2), run: at => { report(at, 'e-15', p, [{ date: at, doc: 'Чек АЗС', text: 'Солярка, 120 л', article: 'ar-prodother', sum: 36300 }, { date: at, doc: 'Чек', text: 'Мойка погрузчика', article: 'ar-prodother', sum: 6000 }], false); return true; } }); }
       // поддоны
       if (chance(.45)) { const c = pick(C.filter(c => c.pal > 24)); if (c) { const got = Math.round(c.pal * rf(.45, .85)), bad = chance(.3) ? ri(1, 3) : 0, total = (got + bad) * 2600; c.pal -= got + bad; raw['it-pallet'] += got; put('palret', d, '11:30', { date: d, partner: c.id, wh: 'wh-raw', got, bad, price: 2600, posted: true }, 'u-wh'); if (c.days) c.credit = r2(c.credit + total); else if (chance(.5)) c.credit = r2(c.credit + total); else { const dd = addDays(d, ri(1, 3)); bills.push({ due: dd, partner: c.id, contract: c.contract, sum: total, text: 'Возврат залога за поддоны', art: 'ar-refund' }); } } }
       // закупка
       for (const [item, [lot, re, lead, sup, price]] of Object.entries(MAT)) { if (raw[item] + (inc[item] || 0) >= re || inc[item] || (item === 'it-alu' && d > addDays(T, -9))) continue; const p = put('purchase', d, '10:20', { date: d, partner: sup, ship: addDays(d, lead), state: 'sent', lines: [{ item, qty: lot, price, sum: r2(lot * price) }] }, 'u-sup'); inc[item] = lot; arrivals.push({ d: addDays(d, lead), item, p }); }
       // расходы
-      if (wd === 4 && delivVol > 5) { bill(d, 'p-auto', 'ar-delivery', Math.round(delivVol * 1450 / 1000) * 1000, `Доставка клиентам, ${r3(delivVol)} м³`, 5); delivVol = 0; }
+      if (wd === 4 && trips) { bills.push({ due: addDays(d, 5), partner: 'p-auto', sum: trips, text: 'Рейсы за неделю', ref: `акт № ${ri(100, 999)} от ${fdate(d)}` }); trips = 0; }
       if (day === 5) { bill(d, 'p-adv', 'ar-ads', 380000, 'Реклама в интернете', 3); bill(d, 'p-net', 'ar-office', 74000, 'Связь и интернет', 5); bill(d, 'p-net', 'ar-rent', 1450000, 'Аренда площадки и охрана', 5); }
       if (day === 18) bill(d, 'p-rem', 'ar-repair', ri(6, 13) * 1e5, 'Обслуживание линии резки', 7);
       if (last) { bill(d, 'p-power', 'ar-power', Math.round(monthVol * 3500 / 1000) * 1000, 'Электроэнергия за месяц', 12); bill(d, 'p-gas', 'ar-gas', Math.round(monthVol * 4600 / 1000) * 1000, 'Газ за месяц', 14); bill(d, 'p-water', 'ar-water', Math.round(monthVol * 290 / 1000) * 1000, 'Вода и канализация за месяц', 10); }
@@ -310,6 +350,7 @@ export function seedDemo(eng, { now = nowISO().slice(0, 16) } = {}) {
     const say = (kind, f, list) => { const o = eng.list(kind, f).sort((a, b) => a._at < b._at ? 1 : -1)[0]; if (o) for (const [h, by, to, text, seen] of list) S('note', { of: kind + ':' + o.id, text, to, at: [], seen: seen ? to : [], auto: false, _at: addHours(now, -h) + ':00', _by: by }); };
     say('order', o => o.partner === 'c-beta' && o.state === 'work', [[19, 'u-s2', ['u-dir', 'u-acc'], 'Бета обещает закрыть долг в пятницу. Можно отгрузить ещё две машины под гарантийное письмо?', true], [3, 'u-dir', ['u-s2', 'u-acc'], 'Одну машину — да, вторую после оплаты.'], [1, 'u-acc', ['u-dir', 'u-s2'], 'Письмо получили, скан прикрепим к договору.']]);
     say('shipment', o => o.date === T && !o.posted && o.state !== 'cancel', [[0.5, 'u-wh', ['u-s1', 'u-s2'], 'Водитель приехал без доверенности, ждём скан от клиента.']]);
+    say('claim', o => o.state === 'check', [[5, 'u-s2', ['u-pr'], 'Клиент ждёт ответа сегодня: бригада стоит. Посмотрите, что было с этой партией.'], [2, 'u-pr', ['u-s2'], 'Партия с ночной смены. Пробу взяли, в 16:00 скажу результат.']]);
     say('partner', o => o.id === 'c-alfa', [[70, 'u-acc', ['u-s1'], 'Просят счета до 25 числа, иначе оплата уходит на следующий месяц.', true]]);
     say('receipt', o => o.lines.some(l => l.item === 'it-sand'), [[26, 'u-pr', ['u-sup'], 'Песок пришёл влажнее обычного, воду в замесе уменьшили. Попросите поставщика закрывать кузов.']]);
     budgets(eng, T, S);

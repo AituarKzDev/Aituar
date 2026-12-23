@@ -52,7 +52,7 @@ export const CHECKS = [
     const from = addDays(today(), -180);
     return e.list('partner', p => p.form !== 'fl' && !p.bin && [...e.linked('partner', p.id, 'shipment'), ...e.linked('partner', p.id, 'receipt')].some(x => x.posted && x.date >= from)).map(p => ({ text: p.name, open: { kind: 'partner', id: p.id } }));
   } },
-  { id: 'price0', level: WARN, title: 'Отгружено без цены', why: 'В строке отгрузки цена ноль — выручка и долг занижены.', run(e) { return e.list('shipment', o => o.posted && o.lines.some(l => !l.price)).map(o => doc('shipment', o, e.name('partner', o.partner))); } },
+  { id: 'price0', level: WARN, title: 'Отгружено без цены', why: 'В строке отгрузки цена ноль — выручка и долг занижены.', run(e) { return e.list('shipment', o => o.posted && !o.claim && o.lines.some(l => !l.price)).map(o => doc('shipment', o, e.name('partner', o.partner))); } },
   { id: 'cost0', level: WARN, title: 'Продано с нулевой себестоимостью', why: 'Товар списан, а его цена прихода неизвестна: прибыль завышена. Проверьте остатки, поступление или рецептуру.', run(e) { return [...scan(e).free.values()].map(x => ({ ...doc(x.kind, e.get(x.kind, x.id), e.name('item', x.a.item)) })); } },
   { id: 'recipe', level: WARN, title: 'Продукция без рецептуры', why: 'Программа не знает, сколько сырья уходит, и не спишет его.', run(e) { return e.list('item', i => i.type === 'product' && i.grade !== '2' && !i.off && !recipeOf(e, i)).map(i => ({ text: i.name, open: { kind: 'item', id: i.id } })); } },
   { id: 'wip', level: WARN, title: 'Залито, но не выпущено', why: 'Заливок больше, чем выпуска, за последние дни. Проверьте, все ли выпуски и бой внесены.', run(e) {

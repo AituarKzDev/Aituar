@@ -481,6 +481,7 @@ const CHECK = {
     if (ord && ord.state === 'cancel') fail('Заказ отменён');
     if (!o.car && !o.vehicle && !opts.force) fail('Укажите номер машины — он печатается в накладной', { code: 'car', canForce: true, fields: { car: 'Номер' } });
     if (o.date > today()) fail('Нельзя отгрузить будущим числом');
+    if (o.carrier && o.carrier === o.partner) fail('Перевозчик и клиент — одна компания: рейс ей платить не нужно', { code: 'fields', fields: { carrier: 'Это клиент' } });
     if (prev?.posted && o.pay <= prev.pay + 0.01 && prev.partner === o.partner) return;
     const why = eng.creditBlock(o.partner, o.contract, r2(o.pay - (prev?.posted ? prev.pay : 0)), o.order);
     if (why && !(isBoss(opts.user) && opts.force)) fail(why + (isBoss(opts.user) ? '' : '. Разрешить может директор в карточке заказа.'), { code: 'credit', canForce: isBoss(opts.user) });
@@ -497,7 +498,8 @@ const CHECK = {
   },
   payin(o, prev, eng) {
     if (!(o.sum > 0)) fail('Укажите сумму', { code: 'fields', fields: { sum: 'Сумма' } });
-    if (eng.get('article', o.article)?.acc === '1210' && !o.partner) fail('Укажите, от кого деньги', { code: 'fields', fields: { partner: 'Кто заплатил?' } });
+    if (o.acc === '1210' && !o.partner) fail('Укажите, от кого деньги', { code: 'fields', fields: { partner: 'Кто заплатил?' } });
+    if (o.acc === '1250' && !o.employee) fail('Укажите, кто вернул подотчётные деньги', { code: 'fields', fields: { employee: 'Кто вернул?' } });
     const s = sum(o.lines, x => x.sum); if (s > o.sum + 0.01) fail(`Разнесли больше, чем пришло: ${money(s)} из ${money(o.sum)}`);
     for (const x of o.lines) if (x.order && eng.get('order', x.order)?.partner !== o.partner) fail('В таблице заказ другого клиента');
     if (o.order && eng.get('order', o.order)?.partner !== o.partner) fail('Заказ принадлежит другому клиенту');
@@ -506,12 +508,27 @@ const CHECK = {
     if (!(o.sum > 0)) fail('Укажите сумму', { code: 'fields', fields: { sum: 'Сумма' } });
     const a = eng.get('article', o.article)?.acc;
     if (a === '3310' && !o.partner) fail('Укажите поставщика', { code: 'fields', fields: { partner: 'Кому?' } });
+    if (a === '1250' && !o.employee) fail('Укажите, кому выдаём деньги под отчёт', { code: 'fields', fields: { employee: 'Кому?' } });
     if (o.posted && !o.account) fail('Укажите, с какого счёта платим', { code: 'fields', fields: { account: 'Счёт' } });
     if (a === '3350' && !o.employee && !o.staff.length && o.posted) fail('Укажите сотрудника или заполните таблицу «Кому выплачиваем»', { code: 'fields', fields: { employee: 'Кому?' } });
   },
   offset(o) {
-    if (!(o.sum > 0)) fail('Укажите сумму');
+    if (!(o.sum > 0)) fail('Укажите сумму', { code: 'fields', fields: { sum: 'Сумма' } });
     if (o.type === 'move' && (o.partner2 || o.partner) === o.partner && o.contract === o.contract2 && o.order === o.order2) fail('Укажите, куда переносим: другого клиента, договор или заказ');
+  },
+  claim(o, prev, eng) {
+    const s = eng.get('shipment', o.shipment); if (s && s.partner !== o.partner) fail('Отгрузка была другому клиенту', { code: 'fields', fields: { shipment: 'Другой клиент' } }); if (s && !s.posted) fail('Эта отгрузка ещё не проведена', { code: 'fields', fields: { shipment: 'Не проведена' } });
+    if (o.order && eng.get('order', o.order)?.partner !== o.partner) fail('Заказ принадлежит другому клиенту', { code: 'fields', fields: { order: 'Другой клиент' } });
+    if (s && o.item) { const q = sum(s.lines.filter(l => l.item === o.item), l => l.qty); if (!q) fail(`В этой отгрузке не было: ${eng.name('item', o.item)}`, { code: 'fields', fields: { item: 'Не грузили' } }); if (o.qty > q + 0.0005) fail(`Плохого больше, чем отгрузили: ${fmt(o.qty, 3)} из ${fmt(q, 3)}`, { code: 'fields', fields: { qty: `Отгрузили ${fmt(q, 3)}` } }); }
+    if (s && o.sum > r2(s.total) + 0.01) fail(`Компенсация больше самой отгрузки: ${money(o.sum)} из ${money(s.total)}`, { code: 'fields', fields: { sum: 'Много' } });
+    if (o.date > today()) fail('Дата рекламации в будущем');
+  },
+  advrep(o, prev, eng) {
+    o.lines.forEach((x, i) => {
+      const bad = (c, t) => fail(`Строка ${i + 1}: ${t}`, { code: 'fields', fields: { [`lines.${i}.${c}`]: `${i + 1}: ${t}` } });
+      if (!x.item && !x.article) bad('article', 'выберите статью расхода или материал'); if (x.item && !(x.qty > 0)) bad('qty', 'сколько купили?'); if (!(x.sum > 0)) bad('sum', 'впишите сумму');
+      const a = eng.get('article', x.article)?.acc; if (a === '3310' && !x.partner) bad('partner', 'какому поставщику заплатили?'); if (a === '1250') bad('article', 'выберите расход, а не «под отчёт»');
+    });
   },
   load(o, prev, eng) {
     if (o.end <= o.start) fail('Конец запарки раньше начала');

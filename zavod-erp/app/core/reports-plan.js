@@ -76,7 +76,7 @@ export const PLAN = {
       const pr = period(p, 'year'), g = p.group || 'partner', cost = sees(user, 'cost'), by = p.by === 'margin' && !cost ? 'rev' : p.by || 'rev', ms = monthsOf(e, pr), t = today(), last = ms.at(-1), m = new Map(); let cut = false;
       const full = ms.length > 1 && last === monthOf(t) && t < monthEnd(t) ? (cut = true, ms.slice(0, -1)) : ms, half = Math.min(3, Math.floor(full.length / 2)); // неполный текущий месяц портит оценку ровности
       for (const x of e.ledger.entries) {
-        const s = x.cr === '6010' ? 1 : x.dr === '6020' ? -1 : 0, c = x.dr === '7010' ? 1 : x.cr === '7010' ? -1 : 0; if ((!s && !c) || !inP(x, pr)) continue; const k = g === 'item' ? x.a.item : g === 'head' ? headOf(e, x.a.partner) : x.a.partner; if (!k || k === 'deliv') continue;
+        const s = x.cr === '6010' ? 1 : x.dr === '6020' ? -1 : 0, c = x.dr === '7010' ? 1 : x.cr === '7010' ? -1 : 0; if ((!s && !c) || !inP(x, pr)) continue; const k = g === 'item' ? x.a.item : g === 'head' ? headOf(e, x.a.partner) : x.a.partner; if (!k || k === 'deliv' || k === 'disc') continue;
         let r = m.get(k); if (!r) m.set(k, r = { k, rev: 0, margin: 0, vol: 0, mon: new Map(), last: null }); const mo = monthOf(x.date), add = v => r.mon.set(mo, (r.mon.get(mo) || 0) + v);
         if (s) { r.rev += s * x.v; r.margin += s * x.v; r.vol += s * (x.q || 0); if (by === 'vol') add(s * (x.q || 0)); else add(s * x.v); if (s > 0) r.last = x.date; } else { r.margin -= c * x.v; }
       }
@@ -128,7 +128,7 @@ const col1 = (T, by) => T === 'n' ? C.n('v', 'Объём, м³') : C.m('v', by =
 export function payDays(e, ids, pr) {
   let w = 0, s = 0;
   for (const id of ids) {
-    const buy = [], pay = []; for (const i of e.ledger.byPartner.get(id) || []) { const x = e.ledger.entries[i]; if (x.dr === '1210' && x.a.partner === id && x.kind !== 'payout') buy.push([x.date, x.v]); if (x.cr === '1210' && x.b.partner === id) (x.kind === 'return' ? null : pay.push([x.date, x.v])); }
+    const buy = [], pay = []; for (const i of e.ledger.byPartner.get(id) || []) { const x = e.ledger.entries[i]; if (x.dr === '1210' && x.a.partner === id && x.kind !== 'payout') buy.push([x.date, x.v]); if (x.cr === '1210' && x.b.partner === id) (x.kind === 'return' || x.dr === '6020' || x.dr === '3130' ? null : pay.push([x.date, x.v])); }
     let k = 0, have = pay[0]?.[1] || 0; for (const [d, v] of buy) { let need = v; while (need > 0.005 && k < pay.length) { const take = Math.min(need, have); if (d >= pr.from && d <= pr.to && take > 0) { w += take * Math.max(-30, diffDays(d, pay[k][0])); s += take; } need -= take; have -= take; if (have <= 0.005) { k++; have = pay[k]?.[1] || 0; } } if (k >= pay.length) break; }
   }
   return s ? w / s : null;

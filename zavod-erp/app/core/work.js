@@ -1,11 +1,12 @@
 // Рабочие места: главная, воронка, план производства, отгрузка, снабжение, банк.
 import { today, nowISO, addDays, weekday, isDate, r2, r3, sum, cmp, fail, clone, fdate, fday, money, qty, plural, monthOf, monthStart, monthEnd, addMonths, fmonth, digits, orgKey, parseNum, parseDate } from './util.js';
-import { STAGES } from './schema.js';
+import { STAGES, KINDS, optLabel } from './schema.js';
 import { needFor } from './rules.js';
 import { can, sees, canReport, isBoss } from './rights.js';
 import { remaining, nextService } from './service.js';
 import { closeSteps, lockMonth } from './close.js';
 import { runChecks } from './check.js';
+import { claimOpen, heldAdvances } from './reports-ops.js';
 import { planM3 } from './budget.js';
 
 /** Для подписей на главной тиыны не нужны. */
@@ -71,6 +72,14 @@ export class Work {
       for (const it of e.list('item', i => i.type === 'product')) free += st.get(it.id)?.free || 0;
       tile('Свободно блоков', free, 'n', { unit: 'м³', tone: free < 0 ? 'warn' : null, sub: free < 0 ? 'заказов больше, чем на складе' : 'на складе сверх заказов', open: { report: 'stock' } });
       if (can(user, 'purchase')) for (const it of e.list('item', i => i.min && !i.off && i.type !== 'product')) { const have = L.qtyOn(it.id); if (have < it.min) add('warn', `Мало на складе: ${it.name}`, `${qty(have)} ${it.unit}, минимум ${qty(it.min)}`, { work: 'supply' }); }
+    }
+    if (can(user, 'claim')) for (const c of e.list('claim', c => claimOpen(c) && (!mineOnly || c.who === user.id || c._by === user.id || e.get('partner', c.partner)?.manager === user.id))) {
+      if (c.due && c.due < t) add('bad', `Не ответили на рекламацию: ${who(c.partner)}`, `${c.no}, срок был ${fdate(c.due)}`, { kind: 'claim', id: c.id });
+      else if (c.state === 'new' || c.who === user.id) add('warn', `${c.state === 'agree' ? 'Закрыть рекламацию' : 'Рекламация'}: ${who(c.partner)}`, `${optLabel(KINDS.claim.fields.what, c.what).toLowerCase()}${c.due ? `, ответить до ${fdate(c.due)}` : ''}`, { kind: 'claim', id: c.id });
+    }
+    if (canReport(user, 'advances')) {
+      const late = heldAdvances(e, t).filter(x => x.late);
+      if (late.length) add('warn', `Не отчитались за деньги больше месяца: ${late.map(x => x.name).slice(0, 3).join(', ')}`, about(sum(late, x => x.v)), { report: 'advances' });
     }
     if (can(user, 'payout')) {
       const req = e.list('payout', p => p.state === 'req'), ok = e.list('payout', p => p.state === 'ok' && !p.posted);

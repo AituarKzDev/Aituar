@@ -13,11 +13,11 @@ export const WORK = { funnel: ['Воронка продаж', 'funnel', 'deal'],
 export const ADMIN = { import: ['Загрузка из Excel', 'excel', u => can(u, 'partner', 'w') || can(u, 'item', 'w')], fields: ['Свои поля', 'edit', isBoss], log: ['Журнал действий', 'history', isBoss], dupes: ['Объединение дублей', 'people', u => isBoss(u) || u.role === 'accountant'], backup: ['Резервные копии', 'db', u => u.role === 'admin' && S.mode === 'server'], help: ['Как пользоваться', 'info', () => true] };
 const MENU = [
   ['Главное', 'home', ['home', 'l-task', 'c-new', 'r-top10']],
-  ['Продажи', 'order', ['w-funnel', 'w-sale', 'l-deal', 'l-order', 'l-partner', 'l-contract', 'l-price', 'r-debts', 'r-recon', 'r-sales', 'r-portfolio', 'r-funnel', 'r-clients', 'r-abc', 'r-planfact']],
-  ['Склад и отгрузка', 'truck', ['w-ship', 'l-shipment', 'r-stock', 'r-stale', 'r-moves', 'l-return', 'l-palret', 'r-pallets', 'l-inventory', 'l-transfer', 'l-writeoff', 'l-vehicle', 'l-warehouse']],
-  ['Производство', 'factory', ['w-plan', 'l-plan', 'l-batch', 'l-load', 'l-output', 'l-lab', 'l-downtime', 'l-repair', 'l-meter', 'r-output', 'r-materials', 'r-autoclaves', 'r-energy', 'r-cost', 'l-recipe', 'l-equipment']],
+  ['Продажи', 'order', ['w-funnel', 'w-sale', 'l-deal', 'l-order', 'l-partner', 'l-contract', 'l-price', 'l-claim', 'r-debts', 'r-recon', 'r-sales', 'r-portfolio', 'r-funnel', 'r-clients', 'r-abc', 'r-planfact', 'r-claims']],
+  ['Склад и отгрузка', 'truck', ['w-ship', 'l-shipment', 'r-stock', 'r-stale', 'r-moves', 'l-return', 'l-palret', 'r-pallets', 'r-trips', 'l-inventory', 'l-transfer', 'l-writeoff', 'l-vehicle', 'l-warehouse']],
+  ['Производство', 'factory', ['w-plan', 'l-plan', 'l-batch', 'l-load', 'l-output', 'l-lab', 'l-downtime', 'l-repair', 'l-meter', 'r-output', 'r-lots', 'r-quality', 'r-materials', 'r-autoclaves', 'r-energy', 'r-cost', 'l-recipe', 'l-equipment']],
   ['Снабжение', 'cart', ['w-supply', 'l-purchase', 'l-receipt', 'r-suppliers']],
-  ['Деньги', 'moneyin', ['l-payin', 'l-payout', 'w-bank', 'l-cashmove', 'l-offset', 'r-cash', 'r-payplan', 'l-account', 'l-article']],
+  ['Деньги', 'moneyin', ['l-payin', 'l-payout', 'w-bank', 'l-cashmove', 'l-advrep', 'l-offset', 'r-cash', 'r-payplan', 'r-advances', 'l-account', 'l-article']],
   ['Зарплата и кадры', 'person', ['l-salary', 'l-tabel', 'r-payroll', 'l-employee']],
   ['Учёт и прибыль', 'scales', ['w-close', 'r-check', 'r-pnl', 'r-budget', 'l-budget', 'r-balance', 'r-vat', 'r-tb', 'r-entries', 'l-asset', 'l-opening']],
   ['Настройки', 'gear', ['d-org-main', 'l-user', 'l-item', 's-import', 's-dupes', 's-fields', 's-log', 's-backup', 's-help']],
@@ -33,7 +33,7 @@ export function pageInfo(route) {
   if (route === 'd-org-main') return { label: 'Настройки завода', ic: 'gear', ok: isBoss(S.user) };
   return { label: route, ic: 'dot', ok: true };
 }
-const CREATE = ['deal', 'order', 'shipment', 'payin', 'payout', 'batch', 'load', 'output', 'receipt', 'purchase', 'lab', 'palret', 'task', 'partner'];
+const CREATE = ['deal', 'order', 'shipment', 'payin', 'payout', 'batch', 'load', 'output', 'receipt', 'purchase', 'lab', 'palret', 'claim', 'advrep', 'task', 'partner'];
 
 // ————— вкладки —————
 export const tabs = []; let cur = null, views = {}, root, bar, main, side, bell;

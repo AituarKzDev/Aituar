@@ -1,7 +1,7 @@
 // Единая точка входа: всё, что умеет программа, с проверкой прав.
 // Сервер вызывает эти функции по сети, демо — прямо в браузере.
 import { today, nowISO, addDays, r2, r3, fail, clone, cmp, norm, digits, fdate, fdt, money, qty, fmt, sum, phoneKey, monthEnd, monthOf, monthDays, fmonth, cap, uid } from './util.js';
-import { KINDS, DOCS, CATS, LOOKUPS, ACC, titleOf, docTitle, optLabel, itemAcc } from './schema.js';
+import { KINDS, DOCS, CATS, LOOKUPS, ACC, CLAIMS, SHIFTS, titleOf, docTitle, optLabel, itemAcc } from './schema.js';
 import { calc, defaults, vatOn, listPrice, needFor, isM3, palletsFor } from './rules.js';
 import { can, sees, closed, canReport, isBoss, ROLES } from './rights.js';
 import { TAXES, taxName, taxTill, payRates, yearBefore, staffPay, staffDue, fillTabel, avgDay, normOf, workDays, parseMarks } from './pay.js';
@@ -14,6 +14,8 @@ import { importRows, IMPORTS } from './import.js';
 import { TALK_API, EVENTS, tell, bosses, talkCount } from './talk.js';
 import { merge, MERGE, dupeCards } from './merge.js';
 import { dupGroups } from './check.js';
+import { lotBook, lotsFor, lotName } from './lots.js';
+import { claimCost, claimOpen } from './reports-ops.js';
 
 const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 const need = (user, kind, op = 'r') => { if (!has(KINDS, kind)) fail('Неизвестный вид данных'); if (!can(user, kind, op)) fail(op === 'r' ? 'Нет доступа к этому разделу' : 'Недостаточно прав. Обратитесь к администратору.', { code: 'rights' }); };
@@ -104,13 +106,15 @@ const VCOL = {
   contract: { bal: (o, e) => { const s = e.settle(o.partner).groups.find(g => g.contract === o.id); return s ? r2(s.debt - s.adv) : o.side === 'buy' ? e.ledger.balance('3310', { partner: o.partner, contract: o.id }).v : 0; } },
   item: { have: (o, e) => e.stockNow().get(o.id)?.have || 0, free: (o, e) => e.stockNow().get(o.id)?.free || 0, avg: (o, e) => r2(e.ledger.ensure().avg(o.id)) },
   equipment: { next: (o, e) => nextService(o, e) },
-  employee: { due: (o, e) => r2(-(e.memo('due', () => e.ledger.balBy('3350', 'employee')).get(o.id)?.v || 0)) },
+  employee: { due: (o, e) => r2(-(e.memo('due', () => e.ledger.balBy('3350', 'employee')).get(o.id)?.v || 0)), adv: (o, e) => advOf(e, o.id) },
   account: { bal: (o, e) => e.memo('money', () => { const m = e.ledger.balBy('1030', 'account'); for (const [k, v] of e.ledger.balBy('1010', 'account')) m.set(k, v); return m; }).get(o.id)?.v || 0 },
   asset: { left: (o, e) => { const L = e.ledger.ensure(); return o.off && o.off <= today() ? 0 : r2((L.assetCost(o.id) || (o.cost || 0) - (o.worn || 0)) - L.assetWorn(o.id)); } },
   order: { ship: (o, e) => e.shipped(o.id).pct, paid: (o, e) => o.pay ? Math.min(100, Math.round((e.paid(o.partner).get(o.id) || 0) / Math.max(o.pay, e.shipped(o.id).sum) * 1000) / 10) : 0, left: (o, e) => ['work', 'approve'].includes(o.state) ? e.shipped(o.id).left : 0 },
   purchase: { got: (o, e) => { const need = sum(o.lines, x => x.qty); let got = 0; for (const r of e.linked('purchase', o.id, 'receipt')) if (r.posted) got += sum(r.lines, x => x.qty); return need ? Math.min(100, Math.round(got / need * 100)) : 0; } },
   plan: { fact: (o, e) => r3(sum(e.list('output', x => x.posted && x.date === o.date), x => x.vol)) },
 };
+/** Сколько денег у сотрудника под отчётом. */
+export const advOf = (e, id) => e.memo('adv', () => e.ledger.balBy('1250', 'employee')).get(id)?.v || 0;
 export function nextService(eq, e) {
   if (!eq.every) return null;
   let last = null; for (const r of e.linked('equipment', eq.id, 'repair')) if (r.posted && r.type === 'to' && (!last || r.date > last)) last = r.date;
@@ -138,6 +142,10 @@ const delivShare = (o, b, eng) => {
 };
 const partnerTerms = (o, eng, side = 'sale') => { const c = eng.linked('partner', o.partner, 'contract').filter(x => !x.closed && x.side === side); o.contract = c.length === 1 ? c[0].id : null; };
 const outLines = (b, eng) => b.lines.map(l => { const it = eng.get('item', l.item), pal = Math.floor(l.qty / (it?.n || 1) + 1e-6); return { item: l.item, pal, q1: r3(it?.n ? pal * it.n : l.qty), q2: 0, bad: 0 }; });
+/** Единственный товар документа (услуги не в счёт). */
+const oneItem = (b, eng) => { const s = new Set(b.lines.map(l => l.item).filter(i => ['product', 'goods'].includes(eng.get('item', i)?.type))); return s.size === 1 ? [...s][0] : null; };
+/** Наёмная машина: подставить перевозчика и цену рейса из карточки. */
+const hire = (o, eng) => { const v = eng.get('vehicle', o.vehicle), on = o.how === 'deliv' && v && !v.own && v.carrier; Object.assign(o, on ? { carrier: v.carrier, trip: v.rate || null, tripVat: !!(v.rate && v.rateVat) } : { carrier: null, trip: null, tripVat: false }); };
 const FROM = {
   'deal>order'(o, b, eng) { Object.assign(o, { deal: b.id, partner: b.partner, object: b.object, manager: b.manager || o.manager, deliv: b.deliv, how: b.deliv || b.object ? 'deliv' : 'self', byList: b.byList, note: b.note, lines: b.lines.map(({ item, qty, price }) => ({ item, qty, price })) }); if (b.expect && b.expect >= today()) o.ship = b.expect; if (o.partner) partnerTerms(o, eng); },
   'deal>task'(o, b, eng) { Object.assign(o, { deal: b.id, partner: b.partner, title: 'Связаться: ' + (eng.name('partner', b.partner) || b.contact || b.phone || ''), due: b.next || today() }); },
@@ -177,6 +185,15 @@ const FROM = {
   'account>cashmove'(o, b) { o.from = b.id; },
   'payout>payout'(o, b) { Object.assign(o, { partner: b.partner, contract: b.contract, employee: b.employee, article: b.article, tax: b.tax, staff: clone(b.staff), sum: b.sum, account: b.account, purpose: b.purpose }); },
   'salary>payout'(o, b, eng) { const who = new Set(b.lines.map(x => x.employee)); Object.assign(o, { partner: null, article: eng.article('3350') || o.article, salary: b.id, staff: staffDue(eng).filter(x => who.has(x.employee)), purpose: `Зарплата за ${fmonth(b.date)}` }); if (!o.staff.length) fail('По этой ведомости всем уже выплачено'); },
+  'shipment>claim'(o, b, eng) { const p = eng.get('partner', b.partner); Object.assign(o, { shipment: b.id, order: b.order, partner: b.partner, contract: b.contract, item: oneItem(b, eng), contact: p?.contacts?.[0]?.name || null, phone: p?.contacts?.[0]?.phone || p?.phone || null }); },
+  'order>claim'(o, b, eng) { const p = eng.get('partner', b.partner), s = eng.linked('order', b.id, 'shipment').filter(x => x.posted); if (s.length === 1) return FROM['shipment>claim'](o, s[0], eng); Object.assign(o, { order: b.id, partner: b.partner, contract: b.contract, item: oneItem(b, eng), contact: p?.contacts?.[0]?.name || null, phone: p?.contacts?.[0]?.phone || p?.phone || null }); },
+  'partner>claim'(o, b, eng) { Object.assign(o, { partner: b.id, contact: b.contacts?.[0]?.name || null, phone: b.contacts?.[0]?.phone || b.phone || null }); partnerTerms(o, eng); },
+  'claim>return'(o, b, eng) { const s = eng.get('shipment', b.shipment), L = (s?.lines || []).filter(l => !b.item || l.item === b.item); Object.assign(o, { claim: b.id, shipment: b.shipment, order: b.order, partner: b.partner, contract: b.contract, wh: s?.wh || o.wh, vat: s?.vat ?? o.vat, why: `По рекламации ${b.no}: ${optLabel(KINDS.claim.fields.what, b.what).toLowerCase()}`, lines: L.length ? L.map(l => ({ item: l.item, qty: b.item && b.qty ? Math.min(b.qty, l.qty) : l.qty, price: l.price })) : b.item ? [{ item: b.item, qty: b.qty || null }] : [] }); },
+  'claim>shipment'(o, b, eng) { const s = eng.get('shipment', b.shipment); Object.assign(o, { claim: b.id, partner: b.partner, contract: b.contract, order: null, how: s?.how || o.how, object: s?.object || null, wh: s?.wh || o.wh, vat: s?.vat ?? o.vat, withPal: true, palPrice: 0, deliv: 0, lines: b.item ? [{ item: b.item, qty: b.qty || null, price: 0 }] : [], note: `Замена по рекламации ${b.no}. Цена 0: клиент уже заплатил за эти блоки.` }); },
+  'claim>offset'(o, b, eng) { const s = eng.get('shipment', b.shipment); Object.assign(o, { type: 'disc', claim: b.id, partner: b.partner, contract: b.contract, order: b.order, item: b.item, sum: b.sum || null, vat: s?.vat ?? o.vat, note: `Скидка по рекламации ${b.no} от ${fdate(b.date)}${s ? `, отгрузка ${s.no}` : ''}` }); },
+  'claim>payout'(o, b, eng) { Object.assign(o, { claim: b.id, partner: b.partner, contract: b.contract, article: eng.get('article', 'ar-refund') && !eng.get('article', 'ar-refund')._del ? 'ar-refund' : eng.list('article', a => a.acc === '1210' && a.dir !== 'in' && !a.off)[0]?.id || o.article, sum: b.sum || null, purpose: `Возврат денег по рекламации ${b.no} от ${fdate(b.date)}` }); },
+  'claim>task'(o, b, eng) { Object.assign(o, { partner: b.partner, order: b.order, title: `Рекламация ${b.no}, ${eng.name('partner', b.partner)}: `, due: b.due && b.due >= today() ? b.due : today(), who: b.who || o.who }); },
+  'payout>advrep'(o, b) { Object.assign(o, { employee: b.employee, payout: b.id }); }, 'employee>advrep'(o, b) { o.employee = b.id; },
   'price>price'(o, b) { Object.assign(o, { m1: b.m1, m2: b.m2, m3: b.m3, lines: clone(b.lines) }); },
 };
 
@@ -192,12 +209,16 @@ const REFILL = {
   shipment: {
     order(o, eng) { const b = eng.get('order', o.order); if (b) { const n = o.note; orderToShip(o, b, eng); o.note = n || o.note; } },
     partner(o, eng) { if (eng.get('order', o.order)?.partner !== o.partner) o.order = null; partnerTerms(o, eng); },
-    vehicle(o, eng) { const v = eng.get('vehicle', o.vehicle); if (v) { o.car = v.name; o.driver = v.driver; o.dphone = v.phone; } },
+    vehicle(o, eng) { const v = eng.get('vehicle', o.vehicle); if (v) { o.car = v.name; o.driver = v.driver; o.dphone = v.phone; } hire(o, eng); },
     date(o, eng) { if (!o.order) o.vat = vatOn(eng.org, o.date); },
     lines(o, eng) { const b = eng.get('order', o.order); if (b?.deliv) delivShare(o, b, eng); },
-    how(o, eng) { const b = eng.get('order', o.order); if (o.how !== 'deliv') o.deliv = 0; else if (b?.deliv) delivShare(o, b, eng); else if (!o.deliv && eng.org?.m3Price) o.deliv = r2(eng.org.m3Price * (o.vol || 0)); },
+    how(o, eng) { const b = eng.get('order', o.order); if (o.vehicle) hire(o, eng); if (o.how !== 'deliv') o.deliv = 0; else if (b?.deliv) delivShare(o, b, eng); else if (!o.deliv && eng.org?.m3Price) o.deliv = r2(eng.org.m3Price * (o.vol || 0)); },
   },
   return: { shipment(o, eng) { const b = eng.get('shipment', o.shipment); if (b) FROM['shipment>return'](o, b); }, partner(o, eng) { partnerTerms(o, eng); } },
+  claim: {
+    partner(o, eng) { if (eng.get('shipment', o.shipment)?.partner !== o.partner) o.shipment = null; if (eng.get('order', o.order)?.partner !== o.partner) o.order = null; partnerTerms(o, eng); const p = pt(o, eng); if (p) { o.contact = p.contacts?.[0]?.name || null; o.phone = p.contacts?.[0]?.phone || p.phone || null; } },
+    shipment(o, eng) { const b = eng.get('shipment', o.shipment); if (b) FROM['shipment>claim'](o, b, eng); },
+  },
   palret: { partner(o, eng) { const b = eng.ledger.balance('3390', { partner: o.partner }); if (b.q) o.price = r2(Math.abs(b.v / b.q)); } },
   receipt: {
     partner(o, eng) { partnerTerms(o, eng, 'buy'); },
@@ -213,7 +234,8 @@ const REFILL = {
   payin: { partner(o, eng) { if (eng.get('order', o.order)?.partner !== o.partner) o.order = null; partnerTerms(o, eng); }, order(o, eng) { const b = eng.get('order', o.order); if (b) { o.partner = b.partner; o.contract = b.contract; } } },
   payout: {
     partner(o, eng) { const p = pt(o, eng); if (p && eng.get('article', o.article)?.acc === '3350') o.article = eng.article('3310'); partnerTerms(o, eng, 'buy'); },
-    employee(o, eng) { if (o.employee) { o.article = eng.article('3350') || o.article; o.partner = null; o.contract = null; } },
+    employee(o, eng) { if (o.employee) { if (eng.get('article', o.article)?.acc !== '1250') o.article = eng.article('3350') || o.article; o.partner = null; o.contract = null; } },
+    article(o, eng) { if (eng.get('article', o.article)?.acc === '1250') { o.partner = null; o.contract = null; o.purpose ||= 'Под отчёт'; } },
   },
   offset: { partner(o, eng) { partnerTerms(o, eng); } },
   output: { load(o, eng) { const b = eng.get('load', o.load); if (b) o.lines = outLines(b, eng); } },
@@ -306,6 +328,29 @@ const ACT = {
     cancel: (o, a, eng, user) => { if (o.posted) fail('Сначала отмените проведение'); return eng.patch('shipment', o.id, { state: 'cancel' }, { user, action: 'state' }); },
     deliv: (o, a, eng, user) => eng.patch('shipment', o.id, { state: 'deliv', taker: a.taker || o.taker }, { user, action: 'state' }),
   },
+  claim: {
+    take: (o, a, eng, user) => eng.patch('claim', o.id, { state: 'check', who: user.id }, { user, action: 'state' }),
+    agree(o, a, eng, user) {
+      if (!o.cause || !o.solve) fail('Заполните в разделе «Разбор», где это случилось и что решили', { code: 'fields', fields: { ...(o.cause ? {} : { cause: 'Где случилось?' }), ...(o.solve ? {} : { solve: 'Что решили?' }) } });
+      if (['disc', 'money'].includes(o.solve) && !(o.sum > 0)) fail('Впишите сумму', { code: 'fields', fields: { sum: 'Сколько?' } });
+      tell(eng, 'claim', o, `Рекламацию ${o.no} признали: ${optLabel(KINDS.claim.fields.solve, o.solve).toLowerCase()}`, { user, to: [o._by, o.who, eng.get('partner', o.partner)?.manager], auto: true }); return eng.patch('claim', o.id, { state: 'agree' }, { user, action: 'state' });
+    },
+    deny(o, a, eng, user) { const why = String(a.text || '').trim().slice(0, 500); if (!why && !o.found) fail('Напишите, почему отклоняете: это увидит менеджер и сможет объяснить клиенту'); tell(eng, 'claim', o, `Рекламацию ${o.no} отклонили${why ? ': ' + why : ''}`, { user, to: [o._by, o.who, eng.get('partner', o.partner)?.manager], auto: true }); return eng.patch('claim', o.id, { state: 'deny', closed: today(), found: [o.found, why].filter(Boolean).join('\n') || null }, { user, action: 'state' }); },
+    /** Закрыть можно, когда обещанное сделано: скидка проведена, замена уехала, возврат принят, деньги возвращены. */
+    done(o, a, eng, user) {
+      const kind = { disc: 'offset', replace: 'shipment', back: 'return', money: 'payout' }[o.solve], what = { disc: 'Скидка', replace: 'Замена', back: 'Возврат', money: 'Возврат денег' }[o.solve]; if (!o.solve) fail('Выберите, что решили', { code: 'fields', fields: { solve: 'Что решили?' } });
+      if (kind) {
+        const docs = eng.linked('claim', o.id, kind).filter(x => x.state !== 'cancel' && x.state !== 'no');
+        if (!docs.length && o.solve !== 'disc') return { open: { kind, base: { kind: 'claim', id: o.id } } };
+        if (!docs.length) {      // скидку программа оформляет сама; провести может бухгалтер или директор
+          const s = eng.get('shipment', o.shipment), x = defaults('offset', eng, user); FROM['claim>offset'](x, o, eng); if (s) x.vat = s.vat; const p = can(user, 'offset', 'p'), d = eng.save('offset', x, { user, post: p });
+          if (!p) { tell(eng, 'offset', d, `Проведите скидку по рекламации ${o.no}: ${money(o.sum)}, ${eng.name('partner', o.partner)}`, { user, to: eng.list('user', u => u.role === 'accountant' && !u.off).map(u => u.id), auto: true }); return { warn: `Скидку ${money(o.sum)} отправили бухгалтеру: ${docTitle('offset', d)}. Когда её проведут, рекламацию можно будет закрыть.` }; }
+        } else if (!docs.some(x => x.posted)) fail(`${what}: документ ещё не проведён — ${docs.map(x => docTitle(kind, x)).join(', ')}`);
+      }
+      return eng.patch('claim', o.id, { state: 'done', closed: today() }, { user, action: 'state' });
+    },
+    reopen: (o, a, eng, user) => eng.patch('claim', o.id, { state: 'check', closed: null }, { user, action: 'state' }),
+  },
   salary: {
     payroll: o => ({ open: { kind: 'payout', base: { kind: 'salary', id: o.id } } }),
     /** Отдельный платёж на каждый налог: у них разные получатели и коды. Уже созданные не дублируем. */
@@ -333,6 +378,12 @@ const logAdd = (o, user, type, text) => [{ at: nowISO().slice(0, 16), by: user?.
 // ————— боковые панели карточек —————
 const row = (label, v, t, tone) => ({ label, v, t, tone });
 const links = (title, list, f) => list.length ? [{ title, links: list.map(f) }] : [];
+/** «Из каких партий» — по отгрузке или рекламации: выпуск, смена, автоклав, проба. */
+const lotPan = (o, e, user, kind) => {
+  const L = lotsFor(e, kind, o.id); if (!L.length) return []; const many = new Set(L.map(x => x.item)).size > 1, see = can(user, 'output');
+  return [{ title: 'Из каких партий', links: L.map(x => { const own = x.own && x.lab, t = x.lab && can(user, 'lab') ? `${own ? 'проба' : 'ближайшая проба'}: ${x.lab.dens || '—'} кг/м³, ${x.lab.mpa ? fmt(x.lab.mpa, 1) : '—'} МПа` : ''; return { ...(see && x.out ? { kind: 'output', id: x.out.id } : {}), text: `${lotName(e, x.lot)}${x.lot ? ` от ${fdate(x.lot.date)}` : ''} — ${qty(x.q)} ${e.get('item', x.item)?.unit || ''}`, sub: [many ? e.name('item', x.item) : '', x.out ? optLabel(KINDS.output.fields.shift, x.out.shift).toLowerCase() : '', x.load ? e.name('equipment', x.load.eq) : '', x.batch?.master ? e.name('employee', x.batch.master) : '', t].filter(Boolean).join(' · '), ...(own && x.lab.res !== 'ok' ? { state: ['lab', x.lab.res] } : {}) }; }) }];
+};
+const claimLinks = (title, list, e) => links(title, list.sort((a, b) => cmp(b.date, a.date)), c => ({ kind: 'claim', id: c.id, text: `${c.no} от ${fdate(c.date)}`, sub: optLabel(KINDS.claim.fields.what, c.what) + (c.qty ? ` · ${qty(c.qty)}` : ''), state: ['claim', c.state] }));
 const PANEL = {
   partner(o, e, user) {
     const s = e.settle(o.id), r = [], money1 = [];
@@ -351,6 +402,7 @@ const PANEL = {
     if (can(user, 'contract')) r.push(...links('Договоры', e.linked('partner', o.id, 'contract'), c => ({ kind: 'contract', id: c.id, text: titleOf('contract', c), sub: c.terms === 'defer' ? `отсрочка ${c.days || 0} дн.` : 'предоплата' })));
     if (can(user, 'order')) r.push(...links('Последние заказы', e.linked('partner', o.id, 'order').sort(byDate).slice(0, 6), x => ({ kind: 'order', id: x.id, text: `${x.no} от ${fdate(x.date)}`, sub: `${qty(x.vol)} м³ · ${money(x.total)}`, state: ['order', x.state] })));
     if (can(user, 'deal')) r.push(...links('Заявки в работе', e.linked('partner', o.id, 'deal').filter(d => !['won', 'lost'].includes(d.stage)), x => ({ kind: 'deal', id: x.id, text: `${x.no} от ${fdate(x.date)}`, sub: money(x.total), state: ['deal', x.stage] })));
+    if (can(user, 'claim')) r.push(...claimLinks('Рекламации', e.linked('partner', o.id, 'claim').slice(-6), e));
     const kids = e.linked('partner', o.id, 'partner').filter(x => x.head === o.id);
     r.push(...links('В этой группе', kids, x => ({ kind: 'partner', id: x.id, text: x.name })));
     return r;
@@ -373,12 +425,22 @@ const PANEL = {
       r.push({ title: 'Готовность к отгрузке', note: why || 'Оплата и лимит в порядке', tone: why ? 'warn' : 'ok', rows });
     } else if (o.posted && sees(user, 'cost')) {
       const en = e.ledger.entriesOf('shipment', o.id), rev = sum(en.filter(x => x.cr === '6010'), x => x.v), c = sum(en.filter(x => x.dr === '7010'), x => x.v);
-      r.push({ title: 'Экономика рейса', rows: [row('Выручка без НДС', rev, 'm'), row('Себестоимость', c, 'm'), row('Маржа', rev - c, 'm', rev >= c ? 'ok' : 'bad'), row('Маржа, %', rev ? (rev - c) / rev * 100 : 0, 'p')] });
+      const trip = sum(en.filter(x => x.dr === '7110' && x.cr === '3310'), x => x.v), m = rev - c - trip;
+      r.push({ title: 'Экономика рейса', rows: [row('Выручка без НДС', rev, 'm'), row('Себестоимость', c, 'm'), ...(trip ? [row('Перевозчику без НДС', trip, 'm')] : []), row(trip ? 'Осталось заводу' : 'Маржа', m, 'm', m >= 0 ? 'ok' : 'bad'), row(trip ? 'Осталось, %' : 'Маржа, %', rev ? m / rev * 100 : 0, 'p')] });
     }
+    if (o.posted) r.push(...lotPan(o, e, user, 'shipment'));
     r.push({ title: 'Клиент сейчас', rows: [st.net >= 0 ? row('Должен нам', st.net, 'm') : row('Аванс', -st.net, 'm', 'info'), ...(st.over ? [row('Просрочено', st.over, 'm', 'bad')] : [])], open: { kind: 'partner', id: o.partner }, openLabel: 'Карточка клиента' });
     r.push(...links('По этой отгрузке', e.linked('shipment', o.id), x => ({ kind: x.kind, id: x.o.id, text: docTitle(x.kind, x.o) })));
     return r;
   },
+  claim(o, e, user) {
+    const r = [], cost = claimCost(e, o), docs = e.linked('claim', o.id).filter(x => can(user, x.kind) && !closed(user, x.kind, x.o)), late = claimOpen(o) && o.due && o.due < today();
+    if (late) r.push({ title: 'Срок ответа прошёл', tone: 'warn', note: `Обещали ответить до ${fdate(o.due)}` });
+    r.push(...lotPan(o, e, user, 'claim')); if (sees(user, 'cost') && docs.length) r.push({ title: 'Во что обошлась', rows: [row('Без НДС', cost, 'm')] });
+    r.push(...links('Что сделали', docs, x => ({ kind: x.kind, id: x.o.id, text: docTitle(x.kind, x.o), sub: sumOf(x.kind, x.o), ...(KINDS[x.kind].stateField ? { state: [x.kind, x.o[KINDS[x.kind].stateField]] } : {}) })));
+    const old = e.linked('partner', o.partner, 'claim').filter(x => x.id !== o.id); r.push(...claimLinks('Прошлые жалобы клиента', old.slice(-5), e)); return r;
+  },
+  advrep(o, e) { const v = advOf(e, o.employee); return [{ title: 'Под отчётом у сотрудника', rows: [row(v < 0 ? 'Завод должен вернуть' : 'Сейчас', Math.abs(v), 'm', v < -1 ? 'warn' : null)], open: { report: 'advances', params: { employee: o.employee } }, openLabel: 'Все движения' }]; },
   item(o, e, user) {
     if (o.type === 'service') return [];
     const L = e.ledger.ensure(), s = L.stock.get(o.id), now = e.stockNow().get(o.id) || { have: 0, res: 0, free: 0 }, r = [];
@@ -395,7 +457,13 @@ const PANEL = {
   },
   output(o, e, user) {
     const all = o.vol + o.vol2 + o.bad, r = [{ title: 'Качество', rows: [row('I сорт', all ? o.vol / all * 100 : 0, 'p'), row('II сорт', all ? o.vol2 / all * 100 : 0, 'p'), row('Бой', all ? o.bad / all * 100 : 0, 'p', all && o.bad / all > 0.03 ? 'warn' : null)] }];
-    r.push(...links('Пробы ОТК', e.linked('output', o.id, 'lab'), x => ({ kind: 'lab', id: x.id, text: docTitle('lab', x), sub: `${x.dens || '—'} кг/м³ · ${x.mpa || '—'} МПа`, state: ['lab', x.res] }))); return r;
+    r.push(...links('Пробы ОТК', e.linked('output', o.id, 'lab'), x => ({ kind: 'lab', id: x.id, text: docTitle('lab', x), sub: `${x.dens || '—'} кг/м³ · ${x.mpa || '—'} МПа`, state: ['lab', x.res] })));
+    if (o.posted) {
+      const L = [...lotBook(e).lots.values()].filter(l => l.kind === 'output' && l.id === o.id && l.q > 0.0005), gone = new Map(); for (const l of L) for (const g of l.gone) { const k = g.kind + ':' + g.id; gone.set(k, r3((gone.get(k) || 0) + g.q)); }
+      r.push({ title: 'Где эта партия', rows: L.flatMap(l => [row(L.length > 1 ? e.name('item', l.item) : 'На складе', `${qty(Math.max(0, l.left))} из ${qty(l.q)} м³`, null, l.left > 0.0005 ? 'ok' : null)]) });
+      if (can(user, 'shipment')) r.push(...links('Кому ушла', [...gone].map(([k, q]) => { const [kk, id] = k.split(':'); return { kk, d: e.get(kk, id), q }; }).filter(x => x.d && x.kk === 'shipment' && x.q > 0).slice(-20).reverse(), x => ({ kind: 'shipment', id: x.d.id, text: e.name('partner', x.d.partner), sub: `${x.d.no} от ${fdate(x.d.date)} · ${qty(x.q)} м³` })));
+      const bad = e.list('claim').filter(c => lotsFor(e, 'claim', c.id).some(x => x.out?.id === o.id)); if (can(user, 'claim')) r.push(...claimLinks('Рекламации на эту партию', bad, e));
+    } return r;
   },
   equipment(o, e) {
     const from = addDays(today(), -30), down = e.linked('equipment', o.id, 'downtime').filter(x => x.date >= from), nx = nextService(o, e);
@@ -408,6 +476,7 @@ const PANEL = {
       r.push({ title: 'Расчёты', rows: [row('К выплате', -e.ledger.balance('3350', { employee: o.id }).v, 'm'), row('Средний заработок за день', avgDay(e, o, m), 'm')] });
       if (got.length) r.push({ title: 'Начисления', links: got.map(d => { const x = d.lines.find(l => l.employee === o.id); return { kind: 'salary', id: d.id, text: cap(fmonth(d.date)), sub: `${money(x.gross ?? x.base + x.bonus)} → на руки ${money(x.sum)}` }; }) });
     }
+    const av = advOf(e, o.id); if (Math.abs(av) > 0.5) r.push({ title: 'Деньги под отчётом', rows: [row(av < 0 ? 'Завод должен вернуть' : 'Не отчитался', Math.abs(av), 'm', 'warn')], ...(canReport(user, 'advances') ? { open: { report: 'advances', params: { employee: o.id } }, openLabel: 'Все движения' } : {}) });
     if (can(user, 'tabel')) r.push({ title: 'Рабочее время', rows: [row(`Норма на ${fmonth(m)}, смен`, norm, 'i'), row(`Отпуск в ${y} году, дней`, vac, 'i')] }); return r;
   },
   salary(o, e, user) {
@@ -424,7 +493,8 @@ const PANEL = {
   },
   account(o, e) { return [{ title: 'Сейчас', rows: [row('Остаток', VCOL.account.bal(o, e), 'm')] }]; },
   purchase(o, e) { return links('Поступления', e.linked('purchase', o.id, 'receipt'), x => ({ kind: 'receipt', id: x.id, text: docTitle('receipt', x), sub: money(x.total) })); },
-  payout(o, e) { if (!o.partner) return []; const v = -e.ledger.balance('3310', { partner: o.partner }).v; return [{ title: 'Поставщик сейчас', rows: [v >= 0 ? row('Мы должны', v, 'm') : row('Наш аванс', -v, 'm')], open: { kind: 'partner', id: o.partner }, openLabel: 'Карточка' }]; },
+  payin(o, e) { return o.acc === '1250' && o.employee ? PANEL.advrep(o, e) : []; },
+  payout(o, e) { if (o.acc === '1250' && o.employee) return [...PANEL.advrep(o, e), ...links('Авансовые отчёты', e.linked('payout', o.id, 'advrep'), x => ({ kind: 'advrep', id: x.id, text: docTitle('advrep', x), sub: money(x.total) }))]; if (!o.partner) return []; const v = -e.ledger.balance('3310', { partner: o.partner }).v; return [{ title: 'Поставщик сейчас', rows: [v >= 0 ? row('Мы должны', v, 'm') : row('Наш аванс', -v, 'm')], open: { kind: 'partner', id: o.partner }, openLabel: 'Карточка' }]; },
   deal(o, e, user) { const r = links('Заказы', e.linked('deal', o.id, 'order'), x => ({ kind: 'order', id: x.id, text: `${x.no} от ${fdate(x.date)}`, sub: money(x.total), state: ['order', x.state] })); if (o.partner) r.push(...PANEL.partner(e.get('partner', o.partner), e, user).slice(0, 1)); return r; },
 };
 
@@ -464,7 +534,22 @@ const API = {
     const out = page.map(o => { const x = { id: o.id, rev: o.rev }; if (K.posts) x.posted = o.posted; if (o._del) x._del = true; for (const [k, F] of Object.entries(K.fields)) if (o[k] != null && F.t !== 'j' && sees(user, F.mask)) x[k] = o[k]; for (const c of this.eng.extra(kind)) if (o[c.key] != null) x[c.key] = o[c.key]; for (const k of vc) x['@' + k] = this.vcol(kind, k, o); return x; });
     return { rows: out, total: rows.length, sums, names: this.names(kind, page.map(o => ({ ...o, ...Object.fromEntries(Object.keys(K.tables).map(t => [t, null])) }))) };
   },
+  /** Партии отгрузки с пробами: для паспорта качества. */
+  lotsof({ kind, id }, user) {
+    need(user, 'shipment'); if (!['shipment', 'claim'].includes(kind)) fail('Партии есть только у отгрузок'); const e = this.eng, L = (l, ...f) => l && Object.fromEntries(f.map(k => [k, l[k] ?? null]));
+    return lotsFor(e, kind, id).map(x => ({ item: x.item, q: x.q, no: lotName(e, x.lot), date: x.lot?.date || '', own: !!x.own, lab: L(x.lab, 'no', 'date', 'dens', 'mpa', 'cls', 'hum', 'shrink', 'res') }));
+  },
+  /** Цифры для авансового отчёта: что было на руках у сотрудника до него. */
+  adv({ id }, user) {
+    need(user, 'advrep'); const e = this.eng, o = e.get('advrep', id); if (!o) fail('Отчёт не найден'); let bal = 0, got = 0, docs = [];
+    for (const x of e.ledger.ensure().entries) {
+      const d = x.dr === '1250' && x.a.employee === o.employee, c = x.cr === '1250' && x.b.employee === o.employee; if (!d && !c) continue; if (x.date > o.date || (x.kind === 'advrep' && x.id === id)) break;
+      bal = r2(bal + (d ? x.v : -x.v)); if (d && x.kind === 'payout') { got = r2(got + x.v); docs.push(x.id); } else if (x.kind === 'advrep') { got = 0; docs = []; }
+    }
+    const P = docs.map(i => e.get('payout', i)); return { before: r2(bal - got), got, docs: P.map(x => `${x.no} от ${fdate(x.date)}`).join(', '), why: e.get('payout', o.payout)?.purpose || P.at(-1)?.purpose || '' };
+  },
   pick({ kind, q, filter = {}, limit = 30 }, user) {
+    if (kind === 'output' && filter.lotOf) return lotPick(this.eng, filter, q, limit, need(user, 'shipment'));
     need(user, kind);
     const e = this.eng, tokens = norm(q).split(' ').filter(Boolean).map(x => /^[\d+()-]{4,}$/.test(x) ? digits(x) || x : x), F = Object.entries(filter).filter(([, v]) => v != null && v !== '');
     const src = filter.partner ? e.linked('partner', filter.partner, kind) : e.all(kind), rows = [];
@@ -495,8 +580,8 @@ const API = {
     need(user, kind); const o = this.eng.get(kind, id); if (!o) fail('Запись не найдена');
     const free = { deal: ['stage', 'note'] }[kind] || [];
     if (!actsFor(kind, o, user).some(a => a.id === act) && !(free.includes(act) && can(user, kind, 'w'))) fail('Это действие сейчас недоступно');
-    const r = ACT[kind][act](o, args || {}, this.eng, user, this);
-    return r?.open ? r : this.pack(kind, this.eng.get(kind, id), user);
+    const r = this.eng.atomic(() => ACT[kind][act](o, args || {}, this.eng, user, this));
+    return r?.open ? r : this.pack(kind, this.eng.get(kind, id), user, r?.warn ? { warn: [].concat(r.warn) } : {});
   },
   entries({ kind, id }, user) {
     if (kind !== 'close') need(user, kind); if (!sees(user, 'cost')) fail('Проводки видят директор и бухгалтерия', { code: 'rights' });
@@ -522,7 +607,7 @@ const API = {
   },
   search({ q }, user) {
     const t = norm(q); if (t.length < 2) return { rows: [] };
-    const out = []; for (const k of ['partner', 'order', 'shipment', 'deal', 'payin', 'item', 'contract', 'purchase', 'receipt', 'payout', 'employee', 'vehicle', 'batch', 'output', 'load']) { if (!can(user, k) || out.length > 40) continue; const r = API.pick.call(this, { kind: k, q, limit: 6 }, user).rows; for (const x of r) out.push({ kind: k, ...x }); }
+    const out = []; for (const k of ['partner', 'order', 'shipment', 'deal', 'payin', 'item', 'contract', 'purchase', 'receipt', 'payout', 'claim', 'employee', 'vehicle', 'batch', 'output', 'load']) { if (!can(user, k) || out.length > 40) continue; const r = API.pick.call(this, { kind: k, q, limit: 6 }, user).rows; for (const x of r) out.push({ kind: k, ...x }); }
     return { rows: out };
   },
   home(p, user) { return this.work.home(user); },
@@ -567,15 +652,21 @@ const API = {
   import({ target, rows, dry }, user) { const t = IMPORTS.find(x => x.id === target); if (!t) fail('Неизвестный вид загрузки'); need(user, t.kind, 'w'); return importRows(this.eng, target, rows, { user, dry }); },
   me({ name, phone }, user) { return this.pack('user', this.eng.patch('user', user.id, { ...(name ? { name: String(name).slice(0, 100) } : {}), phone: phone ?? user.phone }, { user }), user); },
 };
-const sumOf = (k, x) => ['order', 'shipment', 'receipt', 'purchase', 'deal'].includes(k) ? money(x.total) : ['payin', 'payout'].includes(k) ? money(x.sum) : x.vol ? qty(x.vol) + ' м³' : '';
+/** Партии товара, которые ещё лежат на складе: для колонки «Партия» в отгрузке. */
+function lotPick(e, { lotOf, wh }, q, limit) {
+  const t = norm(q), rows = [...lotBook(e).lots.values()].filter(l => l.kind === 'output' && l.item === lotOf && l.left > 0.0005 && (!wh || e.get('output', l.id)?.wh === wh)).sort((a, b) => cmp(a.date, b.date)).map(l => ({ id: l.id, name: `${e.get('output', l.id).no} от ${fdate(l.date)}`, sub: `осталось ${qty(l.left)} м³` })).filter(x => !t || norm(x.name).includes(t));
+  return { total: rows.length, rows: rows.slice(0, limit) };
+}
+const sumOf = (k, x) => ['order', 'shipment', 'receipt', 'purchase', 'deal'].includes(k) ? money(x.total) : ['payin', 'payout', 'offset'].includes(k) ? money(x.sum) : ['return', 'advrep'].includes(k) ? money(x.total) : k === 'claim' ? optLabel(KINDS.claim.fields.what, x.what) : x.vol ? qty(x.vol) + ' м³' : '';
 const SUB = {
   partner: (o, e, u) => { const s = can(u, 'payin') || can(u, 'order') ? e.settle(o.id) : null; return [o.bin, s && s.debt ? 'долг ' + money(s.debt) : s && s.adv ? 'аванс ' + money(s.adv) : null].filter(Boolean).join(' · '); },
   order: (o, e) => `${e.name('partner', o.partner)} · ${qty(o.vol)} м³ · ${optLabel(KINDS.order.fields.state, o.state)}`,
   shipment: (o, e) => `${e.name('partner', o.partner)} · ${qty(o.vol)} м³`, deal: (o, e) => `${e.name('partner', o.partner) || o.contact || ''} · ${optLabel(KINDS.deal.fields.stage, o.stage)}`,
   payin: (o, e) => `${e.name('partner', o.partner)} · ${money(o.sum)}`, payout: (o, e) => `${e.name('partner', o.partner) || e.name('employee', o.employee) || (o.staff?.length ? `Зарплата, ${o.staff.length} чел.` : o.tax ? taxName(o.tax) : e.name('article', o.article))} · ${money(o.sum)}`, purchase: (o, e) => e.name('partner', o.partner), receipt: (o, e) => `${e.name('partner', o.partner)} · ${money(o.total)}`,
+  claim: (o, e) => `${e.name('partner', o.partner)} · ${optLabel(KINDS.claim.fields.what, o.what)}`, advrep: (o, e) => `${e.name('employee', o.employee)} · ${money(o.total)}`,
   contract: (o, e) => e.name('partner', o.partner), batch: o => `${qty(o.vol)} м³`, output: o => `${qty(o.vol)} м³`, load: (o, e) => e.name('equipment', o.eq), employee: o => o.post || '', vehicle: o => o.model || '', item: (o, e) => { if (o.type === 'service') return 'Услуга' + (o.price ? ' · ' + money(o.price) : ''); const st = e.stockNow().get(o.id); return `${optLabel(KINDS.item.fields.type, o.type)} · свободно ${qty(st?.free || 0)} ${o.unit || ''}`; },
 };
 Service.prototype.entry = function (x) {
-  const e = this.eng, an = (acc, a) => (ACC[acc].dims.length ? ACC[acc].dims : []).map(d => d === 'wh' ? e.name('warehouse', a.wh) : d === 'order' ? (a.order ? 'заказ ' + (e.get('order', a.order)?.no || '') : '') : d === 'contract' ? (a.contract ? 'дог. ' + e.name('contract', a.contract) : '') : d === 'item' ? (a.item === 'deliv' ? 'Доставка' : e.name('item', a.item)) : d === 'tax' ? taxName(a.tax) : e.name(d, a[d])).filter(Boolean).join(', ') || a.text || '';
+  const e = this.eng, an = (acc, a) => (ACC[acc].dims.length ? ACC[acc].dims : []).map(d => d === 'wh' ? e.name('warehouse', a.wh) : d === 'order' ? (a.order ? 'заказ ' + (e.get('order', a.order)?.no || '') : '') : d === 'contract' ? (a.contract ? 'дог. ' + e.name('contract', a.contract) : '') : d === 'item' ? (a.item === 'deliv' ? 'Доставка' : a.item === 'disc' ? 'Скидка после отгрузки' : e.name('item', a.item)) : d === 'tax' ? taxName(a.tax) : e.name(d, a[d])).filter(Boolean).join(', ') || a.text || '';
   return { date: x.date, kind: x.kind, id: x.id, doc: x.kind === 'close' ? 'Закрытие месяца' : docTitle(x.kind, e.get(x.kind, x.id)), dr: x.dr, cr: x.cr, drName: ACC[x.dr].name, crName: ACC[x.cr].name, drAn: an(x.dr, x.a), crAn: an(x.cr, x.b), q: x.q, v: x.v, text: x.a.text || (x.a.article ? e.name('article', x.a.article) : '') };
 };

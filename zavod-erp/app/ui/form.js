@@ -82,7 +82,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
   // ————— таблицы —————
   function table(t, X) {
     if (X.ui) return grid(t, X, { tabel: tabelGrid, budget: budgetSheet }[X.ui]);
-    const cols = Object.entries(X.cols).filter(([, F]) => !F.hide && sees(S.user, F.mask)), lock = ro || X.ro, tb = h('tbody'), foot = h('tfoot'), rows = [], ths = cols.map(([, F]) => h('th', { class: isNum(F) ? 'r' : '', style: F.w ? { minWidth: F.w + 'px' } : null }, F.label, F.req && !lock && h('b.req', '*')));
+    const cols = Object.entries(X.cols).filter(([, F]) => !F.hide && sees(S.user, F.mask) && (!F.opt || S.org?.[F.opt])), lock = ro || X.ro, tb = h('tbody'), foot = h('tfoot'), rows = [], ths = cols.map(([, F]) => h('th', { class: isNum(F) ? 'r' : '', style: F.w ? { minWidth: F.w + 'px' } : null }, F.label, F.req && !lock && h('b.req', '*')));
     const hasTot = cols.some(([, F]) => F.tot), err = h('small.err-text'), info = h('small.cnt');
     o[t] ||= [];
     const cell = (i, c, v) => { const row = o[t][i]; row[c] = v; touch(); cellChange(kind, t, row, c, o, ctx); recalc(); if (t === 'lines') lineRefill(); };
@@ -90,7 +90,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
       const cells = {}, tr = h('tr', cols.map(([c, F]) => {
         const td = h('td', { class: isNum(F) ? 'r' : '', data: { l: F.label } }), blank = v => v === 0 && !o[t][i]?.item && isNum(F) ? null : v;
         if (lock || F.ro) { cells[c] = { td, set: v => put(td, h('output', { class: v == null || v === '' ? 'nil' : '' }, v == null || v === '' ? '' : show(F, blank(v), { link: true }))) }; return td; }
-        const err = h('small.err-text'), note = h('span'), ed = editor(F, { small: true, value: blank(o[t][i][c]), onchange: v => cell(i, c, v), filter: F.t === 'r' ? () => ({ ...(F.filter || {}), ...(F.dep ? { partner: o[t][i]?.[F.dep] || o[F.dep] || undefined } : {}) }) : null });
+        const err = h('small.err-text'), note = h('span'), ed = editor(F, { small: true, value: blank(o[t][i][c]), onchange: v => cell(i, c, v), filter: F.t === 'r' ? () => ({ ...(F.filter || {}), ...(F.dep ? { partner: o[t][i]?.[F.dep] || o[F.dep] || undefined } : {}), ...(F.lot ? { lotOf: o[t][i]?.item || '-', wh: o.wh } : {}) }) : null });
         add(td, ed.el, c === 'qty' && SELL.includes(kind) ? note : null, err); cells[c] = { td, ed, err, note, set: v => ed.set(blank(v)) }; return td;
       }), !lock && h('td.act', h('button.icon', { type: 'button', title: 'Удалить строку', 'aria-label': 'Удалить строку', tabindex: -1, onclick: () => { o[t].splice(i, 1); touch(); recalc(); lineRefill(); } }, icon('x'))));
       return { tr, cells };
@@ -182,7 +182,7 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
     if (dirty && !(await save())) return; let args = {};
     if (a.ask === 'why') { const inp = h('textarea.inp', { rows: 2 }); args = await dialog({ title: a.label, body: field('Почему — человек увидит это в уведомлении', inp, { wide: true }), buttons: [{ label: 'Отмена' }, { label: a.label, main: true, run: () => ({ text: inp.value.trim() || null }) }] }); if (!args) return; } else if (a.ask === 'lost') { args = await askLost(); if (!args) return; } else if (a.id === 'deliv') { const inp = h('input.inp', { type: 'text', value: o.taker || '' }); args = await dialog({ title: 'Груз доставлен', body: field('Кто получил (ФИО) — можно не заполнять', inp, { wide: true }), buttons: [{ label: 'Отмена' }, { label: 'Доставлена', main: true, run: () => ({ taker: inp.value.trim() || null }) }] }); if (!args) return; }
     if (a.confirm && !(await ask(a.label + '?', a.confirm.replace(/^[^?]*\?\s*/, ''), a.label, { no: 'Нет' }))) return;
-    try { const r = await call('act', { kind, id: o.id, act: a.id, args }, newKey()); if (r.open) return create(r.open.kind, { base: r.open.base }); apply(r, true); toast(a.label + ' — готово'); } catch (e) { await fault(e, () => false); }
+    try { const r = await call('act', { kind, id: o.id, act: a.id, args }, newKey()); if (r.open) return create(r.open.kind, { base: r.open.base }); apply(r, true); if (r.warn?.length) for (const w of r.warn) toast(w, 'warn', { ms: 10000 }); else toast(a.label + ' — готово'); } catch (e) { await fault(e, () => false); }
   }
 
   // ————— части карточки: документ, проводки, цепочка, история —————

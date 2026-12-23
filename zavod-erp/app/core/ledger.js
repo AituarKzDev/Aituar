@@ -7,7 +7,7 @@ import { recipeOf, needFor } from './rules.js';
 import { HELD, OVER, taxName } from './pay.js';
 
 // Порядок внутри одного дня: сначала приход, потом расход.
-const RANK = { opening: 0, receipt: 10, return: 20, palret: 21, batch: 40, output: 50, repair: 55, transfer: 58, writeoff: 60, shipment: 70, inventory: 80 };
+const RANK = { opening: 0, receipt: 10, advrep: 12, return: 20, palret: 21, batch: 40, output: 50, repair: 55, transfer: 58, writeoff: 60, shipment: 70, inventory: 80 };
 const rank = k => RANK[k] ?? 30;
 const EPS = 0.0005;
 
@@ -211,7 +211,7 @@ function sellLines(o, L, eng, sign) {
   let left = r2(o.total) - vatOf(o), sales = [];
   const vatRate = o.vat || 0;
   for (const x of o.lines || []) {
-    const it = eng.get('item', x.item), acc = itemAcc(it), an = { ...base, item: x.item, wh: o.wh, mgr };
+    const it = eng.get('item', x.item), acc = itemAcc(it), an = { ...base, item: x.item, wh: o.wh, mgr, ...(x.lot ? { lot: x.lot } : {}) };
     sales.push([an, x.sum, it?.type === 'product' ? x.qty : 0, acc, x]);
   }
   if (o.deliv) sales.push([{ ...base, item: 'deliv', mgr }, o.deliv, 0, null, null]);
@@ -228,6 +228,9 @@ function sellLines(o, L, eng, sign) {
   if (vat) sign > 0 ? L.add('1210', '3130', vat, { ...base, text: 'НДС' }) : L.add('3130', '1210', vat, { ...base, text: 'НДС' });
 }
 const vatOf = o => r2(o.vatSum || 0);
+
+/** Статья для рейсов наёмных машин: «Доставка покупателям», а если её убрали — первая из расходов на продажу. */
+const tripArticle = eng => { const a = eng.get('article', 'ar-delivery'); return a && !a._del && a.acc === '7110' ? a.id : eng.list('article', x => x.acc === '7110' && !x.off).sort((x, y) => /достав|перевоз/i.test(y.name) - /достав|перевоз/i.test(x.name))[0]?.id || null; };
 
 const POST = {
   opening(o, L, eng) {
@@ -283,6 +286,10 @@ const POST = {
       if (o.withPal) { L.add('1351', '1310', v, a, a, o.pal); if (o.palSum) L.add('1210', '3390', o.palSum, a, a, o.pal); }
       else L.add('7110', '1310', v, { ...a, text: 'Поддоны без возврата' }, undefined, o.pal);
     }
+    if (o.trip && o.carrier) {      // наёмная машина: расход на доставку и долг перевозчику
+      const p = { partner: o.carrier, contract: null }, vat = o.tripVat && o.vat ? r2(o.trip * o.vat / (100 + o.vat)) : 0;
+      L.add('7110', '3310', r2(o.trip - vat), { ...p, article: tripArticle(eng), text: 'Рейс перевозчика' }, p); if (vat) L.add('1420', '3310', vat, { ...p, text: 'НДС' }, p);
+    }
   },
   return(o, L, eng) { sellLines(o, L, eng, -1); },
   palret(o, L, eng) {
@@ -337,7 +344,7 @@ const POST = {
   payin(o, L, eng) {
     const acc = moneyAcc(eng, o.account), ar = eng.get('article', o.article), cr = ar?.acc || '1210';
     const p = { account: o.account, article: o.article, partner: o.partner || null };
-    if (cr !== '1210') return L.add(acc, cr, o.sum, { ...p, contract: o.contract || null });
+    if (cr !== '1210') return L.add(acc, cr, o.sum, { ...p, contract: o.contract || null, employee: o.employee || null });
     let left = r2(o.sum);
     for (const x of o.lines || []) {
       const v = Math.min(left, x.sum || 0); if (v <= 0) continue; left = r2(left - v);
@@ -350,6 +357,14 @@ const POST = {
     if (ar?.acc === '3350' && o.staff?.length) for (const x of o.staff) L.add('3350', moneyAcc(eng, o.account), x.sum, { ...a, employee: x.employee });
     else L.add(ar?.acc || '7210', moneyAcc(eng, o.account), o.sum, a);
   },
+  advrep(o, L, eng) {
+    const who = { employee: o.employee };
+    for (const x of o.lines || []) {
+      const p = { partner: x.partner || null, contract: null, article: x.article || null, text: x.text || x.doc || null };
+      if (x.item) { const wh = o.wh || eng.org?.raw; L.receive(x.item, wh, x.qty, x.sum); L.add(itemAcc(eng.get('item', x.item)) || '1310', '1250', x.sum, { ...p, item: x.item, wh }, who, x.qty); }
+      else L.add(eng.get('article', x.article)?.acc || '7210', '1250', x.sum, { ...p, account: null, order: null, employee: null, asset: null, tax: null }, who);
+    }
+  },
   cashmove(o, L, eng) { L.add(moneyAcc(eng, o.to), moneyAcc(eng, o.from), o.sum, { account: o.to }, { account: o.from }); },
   offset(o, L, eng) {
     const con = (c, ord) => c || eng.get('order', ord)?.contract || null;
@@ -358,6 +373,10 @@ const POST = {
     else if (o.type === 'mutual') L.add('3310', '1210', o.sum, { partner: o.partner2 || o.partner, contract: o.contract2 || null }, a);
     else if (o.type === 'barter') L.add('1340', '1210', o.sum, { ...a, text: o.what });
     else if (o.type === 'bad') L.add('7470', '1210', o.sum, { ...a, text: 'Безнадёжный долг' });
+    else if (o.type === 'disc') {      // скидка после отгрузки уменьшает выручку, НДС и долг
+      const an = { ...a, item: o.item || 'disc', mgr: eng.get('order', o.order)?.manager || eng.get('partner', o.partner)?.manager || null };
+      L.add('6020', '1210', r2(o.sum - vatOf(o)), an); if (vatOf(o)) L.add('3130', '1210', vatOf(o), { ...a, text: 'НДС' });
+    }
   },
   salary(o, L, eng) {
     const flat = o.mode === 'flat', gross = x => x.gross ?? r2((x.base || 0) + (x.bonus || 0)), all = (o.lines || []).reduce((s, x) => s + gross(x), 0), over = new Map(); let taxLeft = r2(o.taxSum || 0);

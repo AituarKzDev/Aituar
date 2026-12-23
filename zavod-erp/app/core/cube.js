@@ -1,9 +1,10 @@
 // Конструктор отчётов: любые показатели в любых разрезах. Источник → строки, колонки, отбор, показатели; щелчок по строке показывает документы.
 import { r2, r3, sum, cmp, today, monthOf, monthStart, weekStart, quarterStart, addDays, weekday, fdate, fday, fmonth, fmonthSh, fquarter, DAYS_SH, fail } from './util.js';
-import { KINDS, HOW, DEPTS, docTitle, itemAcc } from './schema.js';
+import { KINDS, HOW, DEPTS, CLAIMS, CAUSES, SOLVES, docTitle, itemAcc } from './schema.js';
 import { can, canReport, sees } from './rights.js';
 import { OVER, HELD } from './pay.js';
 import { period, headOf, mgrOf } from './kit.js';
+import { claimCost } from './reports-ops.js';
 
 const R = (label, ref, o) => ({ label, t: 'r', ref, ...o }), E = (label, opts, o) => ({ label, t: 'e', opts: Array.isArray(opts) ? opts : opts.opts, ...o }), S = (label, name, o) => ({ label, t: 's', name, ...o });
 const M = (label, o) => ({ label, t: 'm', ...o }), N = (label, o) => ({ label, t: 'n', ...o }), U = (label, by, o) => ({ label, t: 'i', uniq: by || 'doc', ...o }), per = (label, a, b, o) => ({ label, t: 'm', uses: [a, b], calc: v => v[b] ? r2(v[a] / v[b]) : null, ...o }), pct = (label, a, b, o) => ({ label, t: 'p', uses: [a, b], calc: v => v[b] ? r2(v[a] / v[b] * 100) : null, ...o });
@@ -16,7 +17,7 @@ export const TIME = {
 };
 const who = (e, p) => { const x = e.get('partner', p); return { partner: p || null, head: p ? headOf(e, p) : null, form: x?.form || null, src: x?.source || null }; };
 const PARTNER = { partner: R('Клиент', 'partner'), head: R('Группа компаний', 'partner'), form: E('Вид клиента', F('partner', 'form')), src: E('Откуда узнал о нас', F('partner', 'source')) };
-const ITEM = { item: R('Номенклатура', 'item', { extra: { deliv: 'Доставка' } }), itype: E('Вид номенклатуры', F('item', 'type')) };
+const ITEM = { item: R('Номенклатура', 'item', { extra: { deliv: 'Доставка', disc: 'Скидка после отгрузки' } }), itype: E('Вид номенклатуры', F('item', 'type')) };
 const seen = fn => { const m = new Map(); return k => { let v = m.get(k); if (v === undefined) m.set(k, v = fn(k)); return v; }; };
 
 export const CUBES = {
@@ -27,7 +28,7 @@ export const CUBES = {
     rows(e) {
       const P = seen(p => who(e, p)), D = seen(k => { const [kind, id] = k.split(':'), o = e.get(kind, id); return { how: o?.how || e.get('order', o?.order)?.how || null, contract: o?.contract || null, order: o?.order || null, m: o ? mgrOf(e, o) : null }; }), T = seen(i => e.get('item', i)?.type || null), out = [];
       for (const x of e.ledger.entries) {
-        const s = x.cr === '6010' ? 1 : x.dr === '6020' ? -1 : 0, c = x.dr === '7010' ? 1 : x.cr === '7010' ? -1 : 0; if (!s && !c) continue; const a = x.a, d = D(x.kind + ':' + x.id), base = { d: x.date, k: x.kind, i: x.id, ...P(a.partner), item: a.item, itype: a.item === 'deliv' ? 'service' : T(a.item), manager: a.mgr || d.m, how: d.how, contract: d.contract, order: d.order };
+        const s = x.cr === '6010' ? 1 : x.dr === '6020' ? -1 : 0, c = x.dr === '7010' ? 1 : x.cr === '7010' ? -1 : 0; if (!s && !c) continue; const a = x.a, d = D(x.kind + ':' + x.id), base = { d: x.date, k: x.kind, i: x.id, ...P(a.partner), item: a.item, itype: a.item === 'deliv' || a.item === 'disc' ? 'service' : T(a.item), manager: a.mgr || d.m, how: d.how, contract: d.contract, order: d.order };
         out.push(s ? { ...base, rev: s * x.v, vol: s * (x.q || 0), revb: x.q ? s * x.v : 0, margin: s * x.v } : { ...base, cogs: c * x.v, margin: -c * x.v });
       }
       return out;
@@ -101,6 +102,18 @@ export const CUBES = {
     name: 'Простои', about: 'Что стояло, сколько и почему', right: 'autoclaves', def: { rows: ['why'], meas: ['hours', 'docs'] },
     dims: { eq: R('Оборудование', 'equipment'), why: E('Причина', F('downtime', 'why')), who: R('Кто записал', 'employee') }, meas: { hours: N('Часов'), docs: U('Случаев') },
     rows: e => e.list('downtime').map(o => ({ d: o.date, k: 'downtime', i: o.id, eq: o.eq, why: o.why, who: o.who, hours: (o.mins || 0) / 60 })),
+  },
+  claims: {
+    name: 'Рекламации', about: 'Жалобы клиентов, причины и цена вопроса', right: 'claims', def: { rows: ['what'], meas: ['docs', 'qty'] },
+    dims: { what: E('На что жалуются', CLAIMS), cause: E('Где случилось', CAUSES), solve: E('Решение', SOLVES), state: E('Состояние', F('claim', 'state')), ...PARTNER, item: R('Товар', 'item'), who: R('Кто занимался', 'user') },
+    meas: { docs: U('Рекламаций'), qty: N('Плохих блоков'), cost: M('Обошлось без НДС', cost), clients: U('Клиентов', 'partner') },
+    rows: e => e.list('claim').map(o => ({ d: o.date, k: 'claim', i: o.id, ...who(e, o.partner), what: o.what, cause: o.cause || null, solve: o.solve || null, state: o.state, item: o.item || null, who: o.who || null, qty: o.qty || 0, cost: claimCost(e, o) })),
+  },
+  trips: {
+    name: 'Рейсы', about: 'Машины с доставкой: сколько взяли с клиента и заплатили перевозчику, без НДС', right: 'trips', def: { rows: ['carrier'], meas: ['docs', 'vol', 'inn', 'out', 'left'] },
+    dims: { carrier: R('Перевозчик', 'partner'), car: S('Машина', (e, k) => k), driver: S('Водитель', (e, k) => k), partner: R('Клиент', 'partner'), manager: R('Менеджер', 'user') },
+    meas: { docs: U('Рейсов'), vol: N('Увезли, м³'), inn: M('Взяли с клиентов'), out: M('Заплатили за рейсы'), left: M('Разница'), per: per('Рейс на 1 м³', 'out', 'vol') },
+    rows: e => e.list('shipment', o => o.posted && (o.how === 'deliv' || o.trip)).map(o => { const n = (v, vat) => vat ? (v || 0) / (1 + vat / 100) : v || 0, inn = n(o.deliv, o.vat), out = n(o.trip, o.tripVat ? o.vat : 0); return { d: o.date, k: 'shipment', i: o.id, carrier: o.carrier || null, car: o.car || null, driver: o.driver || null, partner: o.partner, manager: mgrOf(e, o), vol: o.vol || 0, inn, out, left: inn - out }; }),
   },
   pay: {
     name: 'Зарплата', about: 'Начислено, налоги и выплаты по людям', right: 'payroll', need: 'salary', def: { rows: ['dept', 'employee'], meas: ['gross', 'held', 'net', 'over'] },

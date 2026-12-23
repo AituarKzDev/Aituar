@@ -19,6 +19,10 @@ export const HOW = [['self', 'Самовывоз'], ['deliv', 'Доставка'
 export const SHIFTS = [['day', 'День'], ['night', 'Ночь']];
 export const DEPTS = [['prod', 'Производство', '', '8110'], ['sales', 'Продажи и отгрузка', '', '7110'], ['admin', 'Управление', '', '7210']];
 export const DOWN = [['break', 'Поломка'], ['raw', 'Нет сырья'], ['power', 'Нет электричества или газа'], ['to', 'Плановое ТО'], ['order', 'Нет заказов'], ['people', 'Нет людей'], ['clean', 'Чистка, переналадка'], ['other', 'Другое']];
+/** Рекламации: на что жалуются, где это случилось, чем закончилось. */
+export const CLAIMS = [['chip', 'Сколы и бой'], ['crack', 'Трещины'], ['size', 'Размеры не те'], ['dens', 'Прочность или плотность'], ['wet', 'Влажные блоки'], ['count', 'Недостача'], ['wrong', 'Привезли не то'], ['late', 'Опоздали с доставкой'], ['docs', 'Ошибки в документах'], ['other', 'Другое']];
+export const CAUSES = [['plant', 'Производство'], ['load', 'Погрузка'], ['road', 'Дорога'], ['client', 'Вина клиента'], ['office', 'Офис, документы'], ['none', 'Не подтвердилось']];
+export const SOLVES = [['disc', 'Скидка: уменьшаем долг'], ['replace', 'Заменяем товар'], ['back', 'Принимаем возврат'], ['money', 'Возвращаем деньги'], ['none', 'Без компенсации']];
 export const RES = [['el', 'Электроэнергия, кВт·ч'], ['gas', 'Газ, м³'], ['water', 'Вода, м³'], ['steam', 'Пар, Гкал'], ['diesel', 'Дизтопливо, л']];
 
 /** Счета управленческого учёта. Номера — по типовому плану счетов РК, чтобы бухгалтеру было знакомо. */
@@ -26,6 +30,7 @@ export const ACC = {
   1010: { name: 'Касса', side: 'a', dims: ['account'] },
   1030: { name: 'Банк', side: 'a', dims: ['account'] },
   1210: { name: 'Расчёты с покупателями', side: 'ap', dims: ['partner', 'contract', 'order'] },
+  1250: { name: 'Подотчётные суммы', side: 'ap', dims: ['employee'] },
   1310: { name: 'Сырьё и материалы', side: 'a', dims: ['item', 'wh'], qty: 1 },
   1320: { name: 'Готовая продукция', side: 'a', dims: ['item', 'wh'], qty: 1 },
   1330: { name: 'Товары для перепродажи', side: 'a', dims: ['item', 'wh'], qty: 1 },
@@ -44,7 +49,7 @@ export const ACC = {
   5010: { name: 'Капитал и вложения владельца', side: 'p', dims: ['article'] },
   5510: { name: 'Остатки на начало учёта', side: 'p', dims: [] },
   6010: { name: 'Выручка от продаж', side: 'p', pl: 1, dims: ['item'], qty: 1 },
-  6020: { name: 'Возвраты от покупателей', side: 'a', pl: 1, dims: ['item'], qty: 1 },
+  6020: { name: 'Возвраты и скидки покупателям', side: 'a', pl: 1, dims: ['item'], qty: 1 },
   6280: { name: 'Прочие доходы', side: 'p', pl: 1, dims: ['article'] },
   7010: { name: 'Себестоимость продаж', side: 'a', pl: 1, dims: ['item'], qty: 1 },
   7011: { name: 'Отклонения себестоимости', side: 'a', pl: 1, dims: [] },
@@ -89,7 +94,7 @@ export const KINDS = {
     form: [['name', 'role', 'form', 'bin', 'phone', 'manager'], { t: 'Условия работы', f: ['terms', 'days', 'limit', 'disc', 'stop', 'stopWhy', 'head', 'uniq', 'source'] }, { t: 'Реквизиты для документов', f: ['full', 'address', 'email', 'iik', 'bank', 'bik', 'kbe', 'boss', 'basis'], fold: 1 }, { t: 'Заметки', f: ['note'], fold: 1 }],
     vcols: { debt: m('Долг'), over: m('Просрочено'), adv: m('Аванс (мы должны)') },
     list: ['name', 'bin', 'phone', 'manager', '@debt', '@over', '@adv'], filters: ['role', 'manager'], sums: ['@debt', '@over', '@adv'],
-    base: ['deal', 'order', 'payin', 'receipt', 'contract', 'purchase', 'payout'],
+    base: ['deal', 'order', 'payin', 'receipt', 'contract', 'purchase', 'payout', 'claim'],
   },
   contract: {
     type: 'cat', prints: ['contractdoc'], one: 'Договор', many: 'Договоры', icon: 'contract', title: o => `№ ${o.no || 'б/н'}${o.date ? ' от ' + o.date.slice(8, 10) + '.' + o.date.slice(5, 7) + '.' + o.date.slice(0, 4) : ''}`,
@@ -149,8 +154,8 @@ export const KINDS = {
   },
   vehicle: {
     type: 'cat', one: 'Машина', many: 'Транспорт', icon: 'truck',
-    fields: { name: s('Гос. номер', { req: 1 }), model: s('Марка'), type: e('Вид', [['long', 'Длинномер'], ['manip', 'Манипулятор'], ['truck', 'Бортовая'], ['loader', 'Погрузчик'], ['other', 'Другое']], { def: 'long' }), own: b('Своя'), carrier: r('Перевозчик', 'partner', { show: o => !o.own }), driver: s('Водитель'), phone: ph('Телефон водителя'), iin: s('ИИН водителя'), pal: i('Входит поддонов'), tons: n('Грузоподъёмность, т'), off: b('Не используется') },
-    form: [['name', 'model', 'type', 'own', 'carrier', 'driver', 'phone', 'iin', 'pal', 'tons', 'off']], list: ['name', 'model', 'type', 'driver', 'phone', 'pal', 'tons'], filters: ['type'], base: [],
+    fields: { name: s('Гос. номер', { req: 1 }), model: s('Марка'), type: e('Вид', [['long', 'Длинномер'], ['manip', 'Манипулятор'], ['truck', 'Бортовая'], ['loader', 'Погрузчик'], ['other', 'Другое']], { def: 'long' }), own: b('Своя'), carrier: r('Перевозчик', 'partner', { show: o => !o.own, filter: { role: ['supplier', 'both'] } }), rate: m('Платим за рейс', { show: o => !o.own, hint: 'Подставится в отгрузку, там можно поправить' }), rateVat: b('В цене рейса есть НДС', { show: o => !o.own }), driver: s('Водитель'), phone: ph('Телефон водителя'), iin: s('ИИН водителя'), pal: i('Входит поддонов'), tons: n('Грузоподъёмность, т'), off: b('Не используется') },
+    form: [['name', 'model', 'type', 'own', 'carrier', 'rate', 'rateVat', 'driver', 'phone', 'iin', 'pal', 'tons', 'off']], list: ['name', 'model', 'type', 'driver', 'phone', 'pal', 'tons'], filters: ['type'], base: [],
   },
   employee: {
     type: 'cat', one: 'Сотрудник', many: 'Сотрудники', icon: 'person',
@@ -158,8 +163,8 @@ export const KINDS = {
       sched: e('График', SCHED.map(([v, l]) => [v, l]), { def: '5' }), hours: n('Часов в смене', { hint: 'Пусто — обычная смена этого графика' }), anchor: d('Первая смена', { hint: 'Любой день, с которого начинался рабочий цикл', show: o => ['22', '13'].includes(o.sched) }),
       cat: e('Льготы', [['std', 'Обычные правила'], ['pens', 'Пенсионер по возрасту'], ['inv12', 'Инвалидность I–II группы'], ['inv3', 'Инвалидность III группы']], { def: 'std', mask: 'salary' }), born: d('Дата рождения', { mask: 'salary', hint: 'Берётся из ИИН. Нужна для пенсионных взносов завода: они только за родившихся с 1975 года' }), ded: b('Есть заявление на вычет 30 МРП', { def: true, mask: 'salary' }), dedx: n('Социальный вычет, МРП в год', { mask: 'salary', hint: 'Пусто — по закону: 5 000 для I–II группы, 882 для III группы', show: o => o.cat && o.cat !== 'std' }), iik: s('Счёт для зарплаты (IBAN)', { mask: 'salary', span: 2 }),
     },
-    vcols: { due: m('К выплате', { mask: 'salary' }) },
-    form: [['name', 'post', 'dept', 'phone', 'pay', 'rate', 'hired', 'fired', 'note'], { t: 'График работы', f: ['sched', 'hours', 'anchor'] }, { t: 'Налоги и выплата', f: ['iin', 'born', 'cat', 'dedx', 'iik', 'ded'] }], list: ['name', 'post', 'dept', 'phone', 'sched', 'rate', '@due'], filters: ['dept', 'sched'], base: ['payout'],
+    vcols: { due: m('К выплате', { mask: 'salary' }), adv: m('Под отчётом') },
+    form: [['name', 'post', 'dept', 'phone', 'pay', 'rate', 'hired', 'fired', 'note'], { t: 'График работы', f: ['sched', 'hours', 'anchor'] }, { t: 'Налоги и выплата', f: ['iin', 'born', 'cat', 'dedx', 'iik', 'ded'] }], list: ['name', 'post', 'dept', 'phone', 'sched', 'rate', '@due', '@adv'], filters: ['dept', 'sched'], base: ['payout', 'advrep'],
   },
   account: {
     type: 'cat', one: 'Счёт или касса', many: 'Банковские счета и кассы', icon: 'bank',
@@ -173,7 +178,7 @@ export const KINDS = {
     fields: {
       name: s('Название', { req: 1, span: 2 }), dir: e('Направление', [['in', 'Приход'], ['out', 'Расход'], ['any', 'Приход и расход']], { def: 'out' }),
       act: e('Раздел движения денег', [['oper', 'Основная работа'], ['invest', 'Вложения в завод'], ['fin', 'Кредиты и владелец']], { def: 'oper' }),
-      acc: e('Куда относить', [['1210', 'Расчёты с покупателями'], ['3310', 'Расчёты с поставщиками'], ['8110', 'Затраты производства'], ['7110', 'Расходы на продажу'], ['7210', 'Расходы на управление'], ['7470', 'Прочие расходы и потери'], ['7310', 'Проценты по кредитам'], ['6280', 'Прочие доходы'], ['3350', 'Зарплата'], ['3190', 'Налоги с зарплаты'], ['3130', 'НДС'], ['3110', 'Прочие налоги'], ['7710', 'Налог на прибыль'], ['3010', 'Кредиты и займы'], ['2410', 'Покупка оборудования'], ['1340', 'Имущество в зачёт'], ['5010', 'Владелец (вклад, вывод)']], { req: 1, def: '7210' }),
+      acc: e('Куда относить', [['1210', 'Расчёты с покупателями'], ['3310', 'Расчёты с поставщиками'], ['8110', 'Затраты производства'], ['7110', 'Расходы на продажу'], ['7210', 'Расходы на управление'], ['7470', 'Прочие расходы и потери'], ['7310', 'Проценты по кредитам'], ['6280', 'Прочие доходы'], ['3350', 'Зарплата'], ['1250', 'Деньги под отчёт'], ['3190', 'Налоги с зарплаты'], ['3130', 'НДС'], ['3110', 'Прочие налоги'], ['7710', 'Налог на прибыль'], ['3010', 'Кредиты и займы'], ['2410', 'Покупка оборудования'], ['1340', 'Имущество в зачёт'], ['5010', 'Владелец (вклад, вывод)']], { req: 1, def: '7210' }),
       off: b('Не используется'),
     },
     form: [['name', 'dir', 'act', 'acc', 'off']], list: ['name', 'dir', 'act', 'acc'], filters: ['dir', 'act'], base: [],
@@ -202,13 +207,13 @@ export const KINDS = {
       disc: p('Скидка без согласования, %', { hint: 'Больше — заказ уходит на согласование директору' }), quoteDays: i('КП действует, дней', { def: 5 }),
       tax: p('Налоги сверх зарплаты одной ставкой, %', { hint: 'Нужно, только если в ведомости выбрано «Одной ставкой сверху». По закону РК программа считает сама' }), planM3: n('План продаж в месяц, м³'), planOut: n('План выпуска в месяц, м³'),
       lock: d('Запрет изменений до даты', { hint: 'Документы раньше этой даты никто, кроме администратора, не изменит' }), neg: b('Разрешить уход склада в минус'),
-      cert: s('Сертификат (номер)'), certTill: d('Сертификат действует до'), gost: s('Стандарт', { def: 'ГОСТ 31360-2007' }), quoteNote: tx('Текст в конце КП', { span: 2 }), extra: { t: 'j', label: 'Свои поля', ro: 1 }, demo: b('Демо-данные', { ro: 1, hideEmpty: 1 }),
+      lots: b('Кладовщик указывает партию в отгрузке', { hint: 'Выключено — партии списываются по очереди: раньше выпустили, раньше отгрузили' }), cert: s('Сертификат (номер)'), certTill: d('Сертификат действует до'), gost: s('Стандарт', { def: 'ГОСТ 31360-2007' }), quoteNote: tx('Текст в конце КП', { span: 2 }), extra: { t: 'j', label: 'Свои поля', ro: 1 }, demo: b('Демо-данные', { ro: 1, hideEmpty: 1 }),
     },
     tables: {
       pay: { label: 'Налоги с зарплаты по годам', about: 'В программе уже есть 2026 и 2027 год. Когда государство поменяет МРП, минимальную зарплату или ставку, добавьте строку с новым годом и впишите только то, что изменилось.', cols: { year: i('Год', { req: 1, w: 84 }), mrp: m('МРП, ₸', { w: 100 }), mzp: m('Мин. зарплата, ₸', { w: 120 }), opv: p('ОПВ, %'), vosms: p('ВОСМС, %'), ipn: p('ИПН, %'), opvr: p('ОПВР, %'), so: p('СО, %'), oosms: p('ООСМС, %'), sn: p('Соцналог, %') } },
       offs: { label: 'Переносы выходных и свои нерабочие дни', about: 'Праздники Казахстана программа знает сама. Сюда — только отличия: официальный перенос выходного или остановка завода.', cols: { date: d('День', { req: 1 }), work: b('Рабочий день'), text: s('Почему', { w: 240 }) } },
     },
-    form: [{ t: 'Реквизиты', f: ['name', 'short', 'bin', 'address', 'phone', 'email', 'site', 'boss', 'chief', 'store', 'acc', 'kbe', 'vat'] }, { t: 'Производство', f: ['mas', 'loads', 'workdays', 'planOut', 'fg', 'raw', 'cert', 'certTill', 'gost'] }, { t: 'Продажи и доставка', f: ['disc', 'quoteDays', 'planM3', 'pal', 'palPrice', 'm3Price', 'kmPrice', 'minTruck', 'quoteNote'] }, { t: 'Учёт', f: ['lock', 'neg', 'tax'] }],
+    form: [{ t: 'Реквизиты', f: ['name', 'short', 'bin', 'address', 'phone', 'email', 'site', 'boss', 'chief', 'store', 'acc', 'kbe', 'vat'] }, { t: 'Производство', f: ['mas', 'loads', 'workdays', 'planOut', 'fg', 'raw', 'cert', 'certTill', 'gost', 'lots'] }, { t: 'Продажи и доставка', f: ['disc', 'quoteDays', 'planM3', 'pal', 'palPrice', 'm3Price', 'kmPrice', 'minTruck', 'quoteNote'] }, { t: 'Учёт', f: ['lock', 'neg', 'tax'] }],
     list: ['name'], filters: [], base: [],
   },
 
@@ -253,7 +258,7 @@ export const KINDS = {
     form: [['partner', 'contract', 'date', 'ship', 'manager', 'how', 'object', 'deliv'], { after: 'lines', f: ['byList', 'withPal', 'palPrice', 'vat', 'note', 'deal', 'allow', 'allowBy'] }],
     totals: ['vol', 'pal', 'goods', 'deliv', 'vatSum', 'total', 'palSum', 'pay'],
     vcols: { ship: p('Отгружено'), paid: p('Оплачено'), left: n('Осталось, м³') },
-    list: ['no', 'date', 'partner', 'ship', 'vol', 'total', '@ship', '@paid', 'state', 'manager'], filters: ['state', 'manager', 'partner'], sums: ['vol', 'total', '@left'], base: ['shipment', 'payin', 'task', 'order', 'return'], prints: ['invoice', 'quote', 'contractdoc'],
+    list: ['no', 'date', 'partner', 'ship', 'vol', 'total', '@ship', '@paid', 'state', 'manager'], filters: ['state', 'manager', 'partner'], sums: ['vol', 'total', '@left'], base: ['shipment', 'payin', 'task', 'order', 'return', 'claim'], prints: ['invoice', 'quote', 'contractdoc'],
   },
   shipment: {
     type: 'doc', posts: 1, one: 'Отгрузка', many: 'Отгрузки', prefix: 'ОТ', icon: 'truck', stateField: 'state', postState: 'done', postStates: ['done', 'deliv'], unpostState: 'load',
@@ -261,21 +266,34 @@ export const KINDS = {
     fields: {
       order: r('Заказ', 'order', { span: 1, filter: { state: 'work' } }), date: d('Дата', { req: 1, def: 'today' }), time: tm('Время'), partner: r('Клиент', 'partner', { req: 1, span: 2 }), contract: r('Договор', 'contract', { dep: 'partner' }), wh: r('Склад', 'warehouse', { req: 1, def: 'fg' }),
       state: e('Состояние', [['plan', 'Запланирована', ''], ['load', 'На погрузке', 'warn'], ['done', 'Отгружена', 'info'], ['deliv', 'Доставлена', 'ok'], ['cancel', 'Отменена', 'mute']], { def: 'plan', ro: 1 }),
-      how: e('Как везём', HOW, { def: 'self' }), vehicle: r('Машина', 'vehicle'), car: s('Номер машины'), driver: s('Водитель'), dphone: ph('Телефон водителя'), object: s('Куда', { span: 2 }), deliv: m('Доставка, ₸'),
+      how: e('Как везём', HOW, { def: 'self' }), vehicle: r('Машина', 'vehicle'), car: s('Номер машины'), driver: s('Водитель'), dphone: ph('Телефон водителя'), object: s('Куда', { span: 2 }), deliv: m('Доставка, ₸', { hint: 'Берём с клиента', show: o => o.how === 'deliv' || !!o.deliv }), carrier: r('Перевозчик', 'partner', { show: o => o.how === 'deliv' || !!o.carrier, filter: { role: ['supplier', 'both'] } }), trip: m('Платим перевозчику', { show: o => !!(o.carrier || o.trip) }), tripVat: b('В этой сумме есть НДС', { show: o => !!o.trip }), claim: r('Замена по рекламации', 'claim', { ro: 1, hideEmpty: 1 }),
       withPal: b('Брать залог за поддоны', { def: true }), palPrice: m('Залог за поддон', { def: 'palPrice', show: o => o.withPal }), pal: i('Поддонов', ro), palSum: m('Залог за поддоны', ro), vol: n('Объём, м³', ro), weight: n('Вес груза, кг', ro), goods: m('Товары', ro), total: m('Всего с НДС', ro), vat: p('НДС, %', { def: 'vat' }), vatSum: m('в том числе НДС', ro), pay: m('Долг по отгрузке', ro),
       proxy: s('Доверенность (№, дата)'), taker: s('Кто получил (ФИО)'), esf: s('ЭСФ (№, дата)', { hint: 'Электронный счёт-фактура: попадёт в реестр НДС' }), note: tx('Комментарий', { span: 2 }),
     },
-    tables: { lines: { label: 'Что грузим', req: 1, cols: sellLines } },
-    form: [['order', 'partner', 'contract', 'date', 'time', 'wh'], { t: 'Машина', f: ['how', 'vehicle', 'car', 'driver', 'dphone', 'object', 'deliv'] }, { after: 'lines', f: ['withPal', 'palPrice', 'vat', 'proxy', 'taker', 'esf', 'note'] }],
+    tables: { lines: { label: 'Что грузим', req: 1, cols: { ...sellLines, lot: r('Партия', 'output', { w: 150, opt: 'lots', lot: 1 }) } } },
+    form: [['order', 'partner', 'contract', 'date', 'time', 'wh'], { t: 'Машина', f: ['how', 'vehicle', 'car', 'driver', 'dphone', 'object', 'deliv', 'carrier', 'trip', 'tripVat', 'claim'] }, { after: 'lines', f: ['withPal', 'palPrice', 'vat', 'proxy', 'taker', 'esf', 'note'] }],
     totals: ['vol', 'pal', 'weight', 'goods', 'deliv', 'vatSum', 'total', 'palSum', 'pay'],
-    list: ['no', 'date', 'time', 'partner', 'order', 'car', 'vol', 'pal', 'total', 'state'], filters: ['state', 'partner', 'how'], sums: ['vol', 'pal', 'total'], base: ['return', 'palret', 'payin'], prints: ['waybill', 'act', 'ttn', 'passport', 'pass'],
+    list: ['no', 'date', 'time', 'partner', 'order', 'car', 'vol', 'pal', 'total', 'state'], filters: ['state', 'partner', 'how'], sums: ['vol', 'pal', 'total'], base: ['return', 'palret', 'payin', 'claim'], prints: ['waybill', 'act', 'ttn', 'passport', 'pass'],
   },
   return: {
     type: 'doc', posts: 1, one: 'Возврат от клиента', many: 'Возвраты от клиентов', prefix: 'ВК', icon: 'undo',
-    fields: { date: d('Дата', { req: 1, def: 'today' }), shipment: r('Отгрузка', 'shipment'), order: r('Заказ', 'order'), partner: r('Клиент', 'partner', { req: 1, span: 2 }), contract: r('Договор', 'contract', { dep: 'partner' }), wh: r('На склад', 'warehouse', { req: 1, def: 'fg' }), vat: p('НДС, %', { def: 'vat' }), vol: n('Объём, м³', ro), total: m('Всего с НДС', ro), vatSum: m('в том числе НДС', ro), why: s('Причина', { span: 2 }), note: tx('Комментарий', { span: 2 }) },
+    fields: { date: d('Дата', { req: 1, def: 'today' }), shipment: r('Отгрузка', 'shipment'), order: r('Заказ', 'order'), partner: r('Клиент', 'partner', { req: 1, span: 2 }), contract: r('Договор', 'contract', { dep: 'partner' }), wh: r('На склад', 'warehouse', { req: 1, def: 'fg' }), vat: p('НДС, %', { def: 'vat' }), vol: n('Объём, м³', ro), total: m('Всего с НДС', ro), vatSum: m('в том числе НДС', ro), why: s('Причина', { span: 2 }), claim: r('По рекламации', 'claim', { ro: 1, hideEmpty: 1 }), note: tx('Комментарий', { span: 2 }) },
     tables: { lines: { label: 'Что вернули', req: 1, cols: sellLines } },
-    form: [['shipment', 'order', 'partner', 'contract', 'date', 'wh', 'why'], { after: 'lines', f: ['vat', 'note'] }], totals: ['vol', 'vatSum', 'total'],
+    form: [['shipment', 'order', 'partner', 'contract', 'date', 'wh', 'why', 'claim'], { after: 'lines', f: ['vat', 'note'] }], totals: ['vol', 'vatSum', 'total'],
     list: ['no', 'date', 'partner', 'vol', 'total', 'why'], filters: ['partner'], sums: ['vol', 'total'], base: [], prints: [],
+  },
+  claim: {
+    type: 'doc', one: 'Рекламация', many: 'Рекламации', prefix: 'РК', icon: 'warn', stateField: 'state',
+    about: 'Жалоба клиента: что не так, из какой партии блоки, что решили и во сколько это обошлось.',
+    fields: {
+      date: d('Дата', { req: 1, def: 'today' }), partner: r('Клиент', 'partner', { req: 1, span: 2 }), shipment: r('Отгрузка', 'shipment', { dep: 'partner' }), order: r('Заказ', 'order', { dep: 'partner' }), contract: r('Договор', 'contract', { dep: 'partner' }),
+      state: e('Состояние', [['new', 'Новая', 'warn'], ['check', 'Проверяем', 'info'], ['agree', 'Признали', 'bad'], ['deny', 'Отклонили', 'mute'], ['done', 'Закрыта', 'ok']], { def: 'new', ro: 1 }),
+      what: e('На что жалуются', CLAIMS, { req: 1, def: 'chip' }), item: r('Товар', 'item', { filter: { type: ['product', 'goods'] } }), qty: n('Сколько плохого, м³ или шт'), contact: s('Кто обратился'), phone: ph('Телефон'), who: r('Кто занимается', 'user'), due: d('Ответить до', { def: '+3' }), text: tx('Что говорит клиент', { span: 2 }),
+      cause: e('Где это случилось', CAUSES), found: tx('Что показала проверка', { span: 2 }), solve: e('Что решили', SOLVES),
+      sum: m('Сумма с НДС, ₸', { show: o => ['disc', 'money'].includes(o.solve) }), closed: d('Закрыта', { ro: 1, hideEmpty: 1 }), note: tx('Комментарий', { span: 2 }),
+    },
+    form: [['partner', 'shipment', 'item', 'qty', 'what', 'date', 'due', 'who', 'contact', 'phone', 'text'], { t: 'Разбор', f: ['cause', 'solve', 'sum', 'closed', 'found', 'order', 'contract', 'note'] }],
+    list: ['no', 'date', 'partner', 'what', 'item', 'qty', 'solve', 'who', 'due', 'state'], filters: ['state', 'what', 'cause', 'partner'], sums: ['qty'], base: ['return', 'shipment', 'offset', 'payout', 'task'], prints: ['claimact'],
   },
   palret: {
     type: 'doc', posts: 1, one: 'Возврат поддонов', many: 'Возврат поддонов', prefix: 'ВП', icon: 'pallet',
@@ -291,7 +309,7 @@ export const KINDS = {
     fields: { date: d('Дата', { req: 1, def: 'today' }), partner: r('Поставщик', 'partner', { req: 1, span: 2, filter: { role: ['supplier', 'both'] } }), contract: r('Договор', 'contract', { dep: 'partner' }), ship: d('Привезут к', { req: 1, def: '+5' }), state: e('Состояние', [['draft', 'Черновик', 'mute'], ['sent', 'Заказано', 'info'], ['done', 'Получено', 'ok'], ['cancel', 'Отменён', 'mute']], { def: 'draft' }), total: m('Сумма', ro), note: tx('Комментарий', { span: 2 }) },
     tables: { lines: { label: 'Что заказываем', req: 1, fills: [['need', 'Заполнить по потребности']], cols: { item: r('Номенклатура', 'item', { req: 1, filter: { type: ['material', 'pack', 'goods', 'spare'] }, w: 260 }), qty: n('Кол-во', { req: 1 }), unit: s('Ед.', ro), price: m('Цена с НДС'), sum: m('Сумма', { tot: 1 }) } } },
     form: [['partner', 'contract', 'date', 'ship', 'state', 'note']], totals: ['total'], vcols: { got: p('Получено') },
-    list: ['no', 'date', 'partner', 'ship', 'total', '@got', 'state'], filters: ['state', 'partner'], sums: ['total'], base: ['receipt', 'payout'], prints: ['purchasedoc'],
+    list: ['no', 'date', 'partner', 'ship', 'total', '@got', 'state'], filters: ['state', 'partner'], sums: ['total'], base: ['receipt', 'payout'], prints: ['purchasedoc', 'proxy'],
   },
   receipt: {
     type: 'doc', posts: 1, one: 'Поступление', many: 'Поступления и услуги', prefix: 'ПТ', icon: 'inbox',
@@ -370,7 +388,7 @@ export const KINDS = {
       lines: { label: 'Выпуск', req: 1, cols: { item: r('Продукция', 'item', { req: 1, filter: { type: 'product', grade: '1' }, w: 260 }), pal: i('Поддонов', { tot: 1 }), q1: n('I сорт, м³', { tot: 1 }), q2: n('II сорт, м³', { tot: 1 }), bad: n('Бой, м³', { tot: 1 }), cost: m('Плановая себестоимость 1 м³', { ro: 1, mask: 'cost' }) } },
       mats: { label: 'Упаковка', cols: { item: r('Материал', 'item', { req: 1, filter: { type: ['pack', 'material'] }, w: 260 }), unit: s('Ед.', ro), fact: n('Израсходовано', { req: 1 }) } },
     },
-    form: [['date', 'shift', 'wh', 'load', 'who', 'note']], totals: ['vol', 'vol2', 'bad', 'pal'], list: ['no', 'date', 'shift', 'vol', 'vol2', 'bad', 'pal', 'who'], filters: ['shift'], sums: ['vol', 'vol2', 'bad', 'pal'], base: ['lab', 'output'], prints: [],
+    form: [['date', 'shift', 'wh', 'load', 'who', 'note']], totals: ['vol', 'vol2', 'bad', 'pal'], list: ['no', 'date', 'shift', 'vol', 'vol2', 'bad', 'pal', 'who'], filters: ['shift'], sums: ['vol', 'vol2', 'bad', 'pal'], base: ['lab', 'output'], prints: ['labels'],
   },
   lab: {
     type: 'doc', one: 'Проба ОТК', many: 'Лаборатория (ОТК)', prefix: 'ЛБ', icon: 'flask', stateField: 'res',
@@ -400,16 +418,23 @@ export const KINDS = {
   payin: {
     type: 'doc', posts: 1, one: 'Поступление денег', many: 'Поступления денег', prefix: 'ДП', icon: 'moneyin',
     about: 'Оплата от клиента уменьшает его долг. Если заказ не указан, деньги лягут авансом и закроют самые старые отгрузки.',
-    fields: { date: d('Дата', { req: 1, def: 'today' }), account: r('Куда пришли', 'account', { req: 1, def: 'acc' }), sum: m('Сумма', { req: 1 }), partner: r('От кого', 'partner', { span: 2 }), article: r('Статья', 'article', { req: 1, def: 'payin', filter: { dir: ['in', 'any'] } }), contract: r('Договор', 'contract', { dep: 'partner' }), order: r('Заказ', 'order', { dep: 'partner' }), doc: s('№ платёжки'), purpose: tx('Назначение платежа', { span: 2 }) },
+    fields: { date: d('Дата', { req: 1, def: 'today' }), account: r('Куда пришли', 'account', { req: 1, def: 'acc' }), sum: m('Сумма', { req: 1 }), partner: r('От кого', 'partner', { span: 2 }), article: r('Статья', 'article', { req: 1, def: 'payin', filter: { dir: ['in', 'any'] } }), employee: r('Кто вернул', 'employee', { show: o => o.acc === '1250' }), acc: s('Счёт учёта', hid), contract: r('Договор', 'contract', { dep: 'partner' }), order: r('Заказ', 'order', { dep: 'partner' }), doc: s('№ платёжки'), purpose: tx('Назначение платежа', { span: 2 }) },
     tables: { lines: { label: 'Разнести по заказам', fills: [['fifo', 'Разнести по долгам']], cols: { order: r('Заказ', 'order', { dep: 'partner', w: 220 }), contract: r('Договор', 'contract', { dep: 'partner' }), sum: m('Сумма', { req: 1, tot: 1 }) } } },
-    form: [['date', 'account', 'sum', 'partner', 'article', 'contract', 'order', 'doc', 'purpose']], list: ['no', 'date', 'partner', 'sum', 'account', 'article', 'order', 'purpose'], filters: ['account', 'article', 'partner'], sums: ['sum'], base: [], prints: [],
+    form: [['date', 'account', 'sum', 'partner', 'article', 'employee', 'contract', 'order', 'doc', 'purpose']], list: ['no', 'date', 'partner', 'sum', 'account', 'article', 'order', 'purpose'], filters: ['account', 'article', 'partner'], sums: ['sum'], base: [], prints: ['cashin'],
   },
   payout: {
     type: 'doc', posts: 1, one: 'Платёж', many: 'Платежи и заявки на оплату', prefix: 'ДР', icon: 'moneyout', stateField: 'state', postState: 'paid', unpostState: 'ok',
     about: 'Сотрудник создаёт заявку, директор согласует, бухгалтер оплачивает.',
-    fields: { date: d('Дата', { req: 1, def: 'today' }), due: d('Оплатить до'), state: e('Состояние', [['req', 'Ждёт согласования', 'warn'], ['ok', 'Согласован', 'info'], ['paid', 'Оплачен', 'ok'], ['no', 'Отклонён', 'bad']], { def: 'req', ro: 1 }), sum: m('Сумма', { req: 1 }), account: r('Откуда платим', 'account', { def: 'acc' }), partner: r('Кому', 'partner', { span: 2 }), article: r('Статья', 'article', { req: 1, def: 'payout', filter: { dir: ['out', 'any'] } }), contract: r('Договор', 'contract', { dep: 'partner' }), employee: r('Сотруднику', 'employee'), tax: e('Какой налог', [...TAXES.map(x => [x[0], x[1]]), ['hold', 'Прочие удержания']], { show: o => o.acc === '3190' }), salary: r('По ведомости', 'salary', { ro: 1, hideEmpty: 1 }), acc: s('Счёт учёта', hid), doc: s('№ платёжки'), who: r('Кто просит', 'user', { def: 'me' }), purpose: tx('За что', { span: 2 }) },
+    fields: { date: d('Дата', { req: 1, def: 'today' }), due: d('Оплатить до'), state: e('Состояние', [['req', 'Ждёт согласования', 'warn'], ['ok', 'Согласован', 'info'], ['paid', 'Оплачен', 'ok'], ['no', 'Отклонён', 'bad']], { def: 'req', ro: 1 }), sum: m('Сумма', { req: 1 }), account: r('Откуда платим', 'account', { def: 'acc' }), partner: r('Кому', 'partner', { span: 2 }), article: r('Статья', 'article', { req: 1, def: 'payout', filter: { dir: ['out', 'any'] } }), contract: r('Договор', 'contract', { dep: 'partner' }), employee: r('Сотруднику', 'employee'), tax: e('Какой налог', [...TAXES.map(x => [x[0], x[1]]), ['hold', 'Прочие удержания']], { show: o => o.acc === '3190' }), salary: r('По ведомости', 'salary', { ro: 1, hideEmpty: 1 }), claim: r('По рекламации', 'claim', { ro: 1, hideEmpty: 1 }), acc: s('Счёт учёта', hid), doc: s('№ платёжки'), who: r('Кто просит', 'user', { def: 'me' }), purpose: tx('За что', { span: 2 }) },
     tables: { staff: { label: 'Кому выплачиваем', show: o => o.acc === '3350' && !o.employee, fills: [['due', 'Все, кому должны']], cols: { employee: r('Сотрудник', 'employee', { req: 1, w: 260 }), sum: m('Сумма', { req: 1, tot: 1 }) } } },
-    form: [['partner', 'employee', 'article', 'tax', 'sum', 'due', 'date', 'account', 'contract', 'doc', 'who', 'salary', 'purpose']], list: ['no', 'date', 'partner', 'employee', 'sum', 'article', 'due', 'state'], filters: ['state', 'account', 'article', 'partner'], sums: ['sum'], base: ['payout'], prints: ['payoutdoc', 'paysheet'],
+    form: [['partner', 'employee', 'article', 'tax', 'sum', 'due', 'date', 'account', 'contract', 'doc', 'who', 'salary', 'claim', 'purpose']], list: ['no', 'date', 'partner', 'employee', 'sum', 'article', 'due', 'state'], filters: ['state', 'account', 'article', 'partner'], sums: ['sum'], base: ['payout', 'advrep'], prints: ['payoutdoc', 'cashout', 'paysheet'],
+  },
+  advrep: {
+    type: 'doc', posts: 1, broad: 1, one: 'Авансовый отчёт', many: 'Авансовые отчёты', prefix: 'АО', icon: 'clipboard',
+    about: 'Сотрудник взял деньги под отчёт и показывает, на что потратил: материалы встают на склад, остальное — в расходы.',
+    fields: { date: d('Дата', { req: 1, def: 'today' }), employee: r('Кто отчитывается', 'employee', { req: 1, span: 2 }), payout: r('За какие деньги', 'payout', { ro: 1, hideEmpty: 1 }), wh: r('Склад для материалов', 'warehouse', { def: 'raw' }), total: m('Потрачено', ro), note: tx('Комментарий', { span: 2 }) },
+    tables: { lines: { label: 'На что потратили', about: 'В каждой строке — либо материал на склад (с количеством), либо статья расхода. Чеки прикрепите во вкладке «Обсуждение и файлы».', req: 1, cols: { date: d('Дата чека'), doc: s('Чек, накладная (№)', { w: 120 }), text: s('Что купили', { w: 180 }), article: r('Статья расхода', 'article', { filter: { dir: ['out', 'any'] }, w: 170 }), item: r('Или материал на склад', 'item', { filter: { type: ['material', 'pack', 'goods', 'spare'] }, w: 190 }), qty: n('Кол-во'), partner: r('Где купили', 'partner', { filter: { role: ['supplier', 'both', 'other'] }, w: 160 }), sum: m('Сумма', { req: 1, tot: 'total' }) } } },
+    form: [['employee', 'date', 'wh', 'payout', 'note']], totals: ['total'], list: ['no', 'date', 'employee', 'total', 'note'], filters: ['employee'], sums: ['total'], base: [], prints: ['advance'],
   },
   cashmove: {
     type: 'doc', posts: 1, one: 'Перевод между счетами', many: 'Переводы между счетами', prefix: 'ПД', icon: 'swap',
@@ -418,13 +443,14 @@ export const KINDS = {
   },
   offset: {
     type: 'doc', posts: 1, one: 'Корректировка расчётов', many: 'Взаимозачёты и корректировки', prefix: 'КР', icon: 'scales',
-    about: 'Взаимозачёт, перенос оплаты на другой договор, оплата имуществом, списание безнадёжного долга.',
+    about: 'Взаимозачёт, перенос оплаты на другой договор, скидка после отгрузки, оплата имуществом, списание безнадёжного долга.',
     fields: {
-      date: d('Дата', { req: 1, def: 'today' }), type: e('Что делаем', [['move', 'Переносим оплату на другой заказ или договор'], ['mutual', 'Взаимозачёт: клиент — он же поставщик'], ['barter', 'Клиент рассчитался имуществом'], ['bad', 'Списываем безнадёжный долг']], { req: 1, def: 'move', span: 2 }),
+      date: d('Дата', { req: 1, def: 'today' }), type: e('Что делаем', [['move', 'Переносим оплату на другой заказ или договор'], ['mutual', 'Взаимозачёт: клиент — он же поставщик'], ['disc', 'Скидка после отгрузки: уменьшаем долг и выручку'], ['barter', 'Клиент рассчитался имуществом'], ['bad', 'Списываем безнадёжный долг']], { req: 1, def: 'move', span: 2 }),
       sum: m('Сумма', { req: 1 }), partner: r('Клиент', 'partner', { req: 1 }), contract: r('Договор', 'contract', { dep: 'partner' }), order: r('Заказ', 'order', { dep: 'partner' }),
-      partner2: r('Кому переносим', 'partner', { show: o => ['move', 'mutual'].includes(o.type) }), contract2: r('На договор', 'contract', { dep: 'partner2', show: o => ['move', 'mutual'].includes(o.type) }), order2: r('На заказ', 'order', { dep: 'partner2', show: o => o.type === 'move' }), what: s('Что получили', { show: o => o.type === 'barter', span: 2 }), note: tx('Основание', { span: 2 }),
+      partner2: r('Кому переносим', 'partner', { show: o => ['move', 'mutual'].includes(o.type) }), contract2: r('На договор', 'contract', { dep: 'partner2', show: o => ['move', 'mutual'].includes(o.type) }), order2: r('На заказ', 'order', { dep: 'partner2', show: o => o.type === 'move' }), what: s('Что получили', { show: o => o.type === 'barter', span: 2 }),
+      item: r('За какой товар', 'item', { show: o => o.type === 'disc', filter: { type: ['product', 'goods'] } }), vat: p('НДС, %', { def: 'vat', show: o => o.type === 'disc' }), vatSum: m('в том числе НДС', { ro: 1, show: o => o.type === 'disc' }), esf: s('Исправленный ЭСФ (№, дата)', { show: o => o.type === 'disc' }), claim: r('По рекламации', 'claim', { ro: 1, hideEmpty: 1 }), note: tx('Основание', { span: 2 }),
     },
-    form: [['type', 'sum', 'date', 'partner', 'contract', 'order', 'partner2', 'contract2', 'order2', 'what', 'note']], list: ['no', 'date', 'type', 'partner', 'sum', 'note'], filters: ['type', 'partner'], sums: ['sum'], base: [], prints: [],
+    form: [['type', 'sum', 'date', 'partner', 'contract', 'order', 'item', 'vat', 'vatSum', 'esf', 'partner2', 'contract2', 'order2', 'what', 'claim', 'note']], list: ['no', 'date', 'type', 'partner', 'sum', 'note'], filters: ['type', 'partner'], sums: ['sum'], base: [], prints: [],
   },
   salary: {
     type: 'doc', posts: 1, broad: 1, one: 'Начисление зарплаты', many: 'Начисление зарплаты', prefix: 'ЗН', icon: 'person', secret: 'salary',

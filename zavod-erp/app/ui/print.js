@@ -7,17 +7,18 @@ import { recipeOf, needFor, isM3 } from '../core/rules.js';
 import { ctx } from './api.js';
 import { chart, val } from './blocks.js';
 import { logo, YELLOW, RED } from './brand.js';
+import { PAPERS, isCash } from './papers.js';
 import { fdate, fdateLong, fmt, money, qty, moneyWords, qtyWords, sum, r2, r3, phone, today, addDays, plural, fmonth, monthOf, weekday, count, DAYS_SH } from '../core/util.js';
 
-export const PRINTS = { quote: 'Коммерческое предложение', pricelist: 'Прайс-лист', invoice: 'Счёт на оплату', contractdoc: 'Договор поставки', waybill: 'Накладная (форма З-2)', act: 'Акт на доставку и услуги (форма Р-1)', ttn: 'Товарно-транспортная накладная', passport: 'Паспорт качества', pass: 'Пропуск на выезд', purchasedoc: 'Заказ поставщику', inventorydoc: 'Инвентаризационная опись', shifttask: 'Сменное задание', payoutdoc: 'Заявка на платёж', payroll: 'Расчётная ведомость', payslip: 'Расчётные листы сотрудникам', paysheet: 'Платёжная ведомость', tabel: 'Табель рабочего времени', recon: 'Акт сверки' };
+export const PRINTS = { quote: 'Коммерческое предложение', pricelist: 'Прайс-лист', invoice: 'Счёт на оплату', contractdoc: 'Договор поставки', waybill: 'Накладная (форма З-2)', act: 'Акт на доставку и услуги (форма Р-1)', ttn: 'Товарно-транспортная накладная', passport: 'Паспорт качества', pass: 'Пропуск на выезд', purchasedoc: 'Заказ поставщику', inventorydoc: 'Инвентаризационная опись', shifttask: 'Сменное задание', payoutdoc: 'Заявка на платёж', payroll: 'Расчётная ведомость', payslip: 'Расчётные листы сотрудникам', paysheet: 'Платёжная ведомость', tabel: 'Табель рабочего времени', recon: 'Акт сверки', cashin: 'Приходный кассовый ордер', cashout: 'Расходный кассовый ордер', advance: 'Авансовый отчёт', proxy: 'Доверенность на получение', claimact: 'Акт о рекламации', labels: 'Ярлыки на поддоны' };
 
-const m2 = v => v == null ? '' : fmt(v, 2, 2);
-const full = p => !p ? '' : p.full || ({ too: 'ТОО ', ip: 'ИП ', ao: 'АО ' }[p.form] && !/^(тоо|ип|ао)\s/i.test(p.name || '') ? { too: 'ТОО ', ip: 'ИП ', ao: 'АО ' }[p.form] + (/[«"]/.test(p.name) || p.form === 'ip' ? p.name : `«${p.name}»`) : p.name || '');
-const req = p => [full(p), p?.bin && 'БИН/ИИН ' + p.bin, p?.address, p?.phone && 'тел. ' + phone(p.phone)].filter(Boolean).join(', ');
-const org = () => S.org || {}, orgLine = () => [org().name, org().bin && 'БИН ' + org().bin, org().address, org().phone && 'тел. ' + phone(org().phone)].filter(Boolean).join(', ');
-const it = id => ctx.get('item', id), line = () => h('span.ln');
-const sign = (role, name) => h('div.sg', h('span', role), h('span.ln'), h('span', '/ ' + (name || '                         ') + ' /'));
-const T = (heads, rows, foot) => h('table.p', heads.some(Boolean) && h('thead', h('tr', heads.map(x => h('th', x)))), h('tbody', rows.map(r => h('tr', r.map(c => c && c.n !== undefined ? h('td.r', c.n) : h('td', c ?? ''))))), foot && h('tfoot', foot.map(r => h('tr', r.map(c => c && c.span ? h('td', { colspan: c.span, class: 'r' }, c.t) : c && c.n !== undefined ? h('td.r', c.n) : h('td', c ?? ''))))));
+export const m2 = v => v == null ? '' : fmt(v, 2, 2);
+export const full = p => !p ? '' : p.full || ({ too: 'ТОО ', ip: 'ИП ', ao: 'АО ' }[p.form] && !/^(тоо|ип|ао)\s/i.test(p.name || '') ? { too: 'ТОО ', ip: 'ИП ', ao: 'АО ' }[p.form] + (/[«"]/.test(p.name) || p.form === 'ip' ? p.name : `«${p.name}»`) : p.name || '');
+export const req = p => [full(p), p?.bin && 'БИН/ИИН ' + p.bin, p?.address, p?.phone && 'тел. ' + phone(p.phone)].filter(Boolean).join(', ');
+export const org = () => S.org || {}, orgLine = () => [org().name, org().bin && 'БИН ' + org().bin, org().address, org().phone && 'тел. ' + phone(org().phone)].filter(Boolean).join(', ');
+export const it = id => ctx.get('item', id);
+export const sign = (role, name) => h('div.sg', h('span', role), h('span.ln'), h('span', '/ ' + (name || '                         ') + ' /'));
+export const T = (heads, rows, foot) => h('table.p', heads.some(Boolean) && h('thead', h('tr', heads.map(x => h('th', x)))), h('tbody', rows.map(r => h('tr', r.map(c => c && c.n !== undefined ? h('td.r', c.n) : h('td', c ?? ''))))), foot && h('tfoot', foot.map(r => h('tr', r.map(c => c && c.span ? h('td', { colspan: c.span, class: 'r' }, c.t) : c && c.n !== undefined ? h('td.r', c.n) : h('td', c ?? ''))))));
 const goods = (o, { pal = true } = {}) => {
   const rows = o.lines.map((l, i) => [i + 1, it(l.item)?.name || nameOf('item', l.item), it(l.item)?.unit || '', { n: qty(l.qty) }, ...(pal ? [{ n: l.pal || '' }] : []), { n: m2(l.price) }, { n: m2(l.sum) }]); if (o.deliv) rows.push([rows.length + 1, 'Доставка' + (o.object ? ': ' + o.object : ''), 'усл.', { n: 1 }, ...(pal ? [''] : []), { n: m2(o.deliv) }, { n: m2(o.deliv) }]);
   const s = pal ? 6 : 5, foot = [[{ span: s, t: 'Итого:' }, { n: m2(o.total) }]]; if (o.vat) foot.push([{ span: s, t: `в том числе НДС ${fmt(o.vat)} %:` }, { n: m2(o.vatSum) }]); if (o.palSum) foot.push([{ span: s, t: `Залог за поддоны (${o.pal} шт × ${fmt(o.palPrice)} ₸), возвращается:` }, { n: m2(o.palSum) }], [{ span: s, t: 'Всего к оплате:' }, { n: m2(o.pay) }]);
@@ -26,12 +27,12 @@ const goods = (o, { pal = true } = {}) => {
 /** Услуги в отгрузке: доставка, разгрузка. В накладную на товар они не входят — на них отдельный акт. */
 const isServ = l => it(l.item)?.type === 'service', vatIn = (s, v) => v ? r2(s * v / (100 + v)) : 0;
 const services = o => [...(o.lines || []).filter(isServ).map(l => ({ name: it(l.item).name, unit: it(l.item).unit, qty: l.qty, price: l.price, sum: l.sum })), ...(o.deliv ? [{ name: 'Доставка' + (o.object ? ': ' + o.object : ''), unit: 'усл.', qty: 1, price: o.deliv, sum: o.deliv }] : [])];
-export const printsFor = (kind, o) => (KINDS[kind].prints || []).filter(p => p === 'act' ? services(o).length : p === 'paysheet' ? o.staff?.length : true);
+export const printsFor = (kind, o) => (KINDS[kind].prints || []).filter(p => p === 'act' ? services(o).length : p === 'paysheet' ? o.staff?.length : p === 'cashin' || p === 'cashout' ? isCash(o) && o.state !== 'no' : true);
 const officeNote = () => h('p.p-small.no-print', 'Форма составлена по образцу приказа № 562. Перед первым использованием сверьте её с бухгалтером.');
 /** Фирменная шапка: логотип, реквизиты и полоса-блок. Свой логотип для печати можно загрузить в настройках завода. */
 const rule = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 720 8'); s.setAttribute('preserveAspectRatio', 'none'); s.setAttribute('class', 'p-rule'); s.setAttribute('aria-hidden', 'true'); for (const [d, f] of [['M0 4H715L719 8H4Z', RED], ['M0 0H715V4.6H0Z', YELLOW]]) { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', f); s.append(p); } return s; };
-const head = () => [h('div.p-head', org().logo ? h('img', { src: org().logo, alt: org().short || org().name || '' }) : logo({ tag: true }), h('div', h('b.p-org', org().name || 'Название завода'), h('div', [org().bin && 'БИН ' + org().bin, org().address].filter(Boolean).join(', ')), h('div', [org().phone && 'тел. ' + phone(org().phone), org().email, org().site].filter(Boolean).join(' · ')))), rule()];
-const title = (t, sub) => h('div.p-title', h('h1', t), sub && h('p', sub));
+export const head = () => [h('div.p-head', org().logo ? h('img', { src: org().logo, alt: org().short || org().name || '' }) : logo({ tag: true }), h('div', h('b.p-org', org().name || 'Название завода'), h('div', [org().bin && 'БИН ' + org().bin, org().address].filter(Boolean).join(', ')), h('div', [org().phone && 'тел. ' + phone(org().phone), org().email, org().site].filter(Boolean).join(' · ')))), rule()];
+export const title = (t, sub) => h('div.p-title', h('h1', t), sub && h('p', sub));
 const mgr = o => { const u = nameOf('user', o.manager); return u && u !== '…' ? u : ''; };
 const char = i => [i.dens && 'D' + i.dens, i.cls && 'класс ' + i.cls, i.frost && 'морозостойкость ' + i.frost, i.l && `${i.l}×${i.h}×${i.th} мм`, i.pcs && `${i.pcs} шт на поддоне`, i.n && `${qty(i.n)} м³ на поддоне`].filter(Boolean).join(', ');
 
@@ -83,9 +84,15 @@ const FORMS = {
       T(['Операция', 'Прибыл', 'Начало', 'Окончание', 'Убыл', 'Подпись'], [['Погрузка', '', '', '', '', ''], ['Разгрузка', '', '', '', '', '']]), h('div.p-two.sides', h('div', sign('Груз отпустил', org().store), sign('Водитель груз принял', o.driver)), h('div', sign('Водитель груз сдал', o.driver), sign('Груз получил', o.taker)))];
   },
   async passport({ o, p }) {
-    const labs = {}; for (const l of o.lines) if (isM3(it(l.item))) labs[l.item] = (await call('list', { kind: 'lab', where: { item: l.item, res: 'ok' }, limit: 1 }).catch(() => ({ rows: [] }))).rows[0];
+    // показатели берём из проб тех партий, что лежат в этой машине; до проведения — из последней годной пробы
+    const lots = o.posted ? await call('lotsof', { kind: 'shipment', id: o.id }).catch(() => []) : [], goods = o.lines.filter(l => isM3(it(l.item))), parts = new Map();
+    for (const l of goods) {
+      if (parts.has(l.item)) continue; const m = new Map(); for (const x of lots.filter(x => x.item === l.item)) { const k = (x.lab?.no || '') + '|' + x.own, y = m.get(k); if (y) { y.nos.push(x.no); y.q = r3(y.q + x.q); if (x.date < y.from) y.from = x.date; if (x.date > y.to) y.to = x.date; } else m.set(k, { nos: [x.no], q: x.q, from: x.date, to: x.date, lab: x.lab || {}, own: x.own }); }
+      parts.set(l.item, m.size ? [...m.values()] : [{ nos: [], q: 0, own: true, lab: (await call('list', { kind: 'lab', where: { item: l.item, res: 'ok' }, limit: 1 }).catch(() => ({ rows: [] }))).rows[0] || {} }]);
+    }
+    const shown = new Set();
     return [head(), title('Паспорт качества', `№ ${o.no} от ${fdateLong(o.date)} Блоки стеновые из ячеистого бетона автоклавного твердения`), h('p', h('b', 'Получатель: '), full(p)), o.object && h('p', h('b', 'Объект: '), o.object),
-      ...o.lines.filter(l => isM3(it(l.item))).map(l => { const x = it(l.item), b = labs[l.item] || {}; return h('div.p-block', h('h3', `${x.name} — ${qty(l.qty)} м³${l.pal ? `, ${l.pal} ${plural(l.pal, 'поддон', 'поддона', 'поддонов')}` : ''}`), T(['Показатель', 'Значение'], [['Размеры, мм', x.l ? `${x.l} × ${x.h} × ${x.th}` : ''], ['Марка по средней плотности', x.dens ? 'D' + x.dens : ''], ['Фактическая плотность, кг/м³', qty(b.dens)], ['Класс по прочности на сжатие', b.cls || x.cls], ['Прочность на сжатие, МПа', qty(b.mpa)], ['Марка по морозостойкости', x.frost], ['Отпускная влажность, %', qty(b.hum)], ['Усадка при высыхании, мм/м', qty(b.shrink)], ['Протокол испытаний', b.no ? `${b.no} от ${fdate(b.date)}` : '']].filter(r => r[1]))); }),
+      ...goods.map(l => { const x = it(l.item), again = shown.has(l.item), P = parts.get(l.item); shown.add(l.item); if (again) return null; const all = goods.filter(g => g.item === l.item), vol = r3(sum(all, g => g.qty)), pal = sum(all, g => g.pal || 0), each = f => P.map(y => f(y.lab, y)); return h('div.p-block', h('h3', `${x.name} — ${qty(vol)} м³${pal ? `, ${pal} ${plural(pal, 'поддон', 'поддона', 'поддонов')}` : ''}`), T(['Показатель', ...(P.length > 1 ? P.map((_, i) => `Партия ${i + 1}`) : ['Значение'])], [['Номер партии (выпуск)', ...each((b, y) => y.nos.join(', '))], ['Дата выпуска', ...each((b, y) => y.from ? fdate(y.from) + (y.to !== y.from ? ' – ' + fdate(y.to) : '') : '')], ['Количество, м³', ...each((b, y) => P.length > 1 ? qty(y.q) : '')], ['Размеры, мм', ...each(() => x.l ? `${x.l} × ${x.h} × ${x.th}` : '')], ['Марка по средней плотности', ...each(() => x.dens ? 'D' + x.dens : '')], ['Фактическая плотность, кг/м³', ...each(b => qty(b.dens))], ['Класс по прочности на сжатие', ...each(b => b.cls || x.cls)], ['Прочность на сжатие, МПа', ...each(b => qty(b.mpa))], ['Марка по морозостойкости', ...each(() => x.frost)], ['Отпускная влажность, %', ...each(b => qty(b.hum))], ['Усадка при высыхании, мм/м', ...each(b => qty(b.shrink))], ['Протокол испытаний', ...each((b, y) => b.no ? `${b.no} от ${fdate(b.date)}${y.own ? '' : ' (ближайшая проба)'}` : '')]].filter(r => r.slice(1).some(Boolean)))); }),
       h('p', [org().gost && `Продукция соответствует ${org().gost}.`, org().cert && `Сертификат соответствия ${org().cert}${org().certTill ? `, действует до ${fdate(org().certTill)}` : ''}.`].filter(Boolean).join(' ')), sign('Начальник ОТК', ''), h('p.p-small', 'М. П.')];
   },
   pass({ o, p }) { const one = n => h('div.p-cut', title('Пропуск на выезд', `№ ${o.no} от ${fdateLong(o.date)}${o.time ? ', ' + o.time : ''} · экземпляр ${n}`), h('p', h('b', 'Автомобиль: '), o.car || '____________', h('b.gap', 'Водитель: '), o.driver || '____________'), h('p', h('b', 'Получатель: '), full(p)), T(['Груз', 'Кол-во', 'Поддонов'], o.lines.map(l => [it(l.item)?.name, { n: `${qty(l.qty)} ${it(l.item)?.unit || ''}` }, { n: l.pal || '' }])), h('p', `Всего поддонов: ${o.pal || 0}. Масса груза: ${fmt(o.weight)} кг`), h('div.p-two', sign('Выпустил', org().store), sign('Охрана', ''))); return [one('для водителя'), one('для охраны')]; },
@@ -136,16 +143,20 @@ const FORMS = {
   },
 };
 
+Object.assign(FORMS, PAPERS);
+
 /** Утверждённые и юридические формы печатаются обычным шрифтом. */
-const FORMAL = ['waybill', 'act', 'ttn', 'contractdoc', 'recon', 'payroll', 'payslip', 'paysheet', 'tabel'];
+const FORMAL = ['cashin', 'cashout', 'advance', 'proxy', 'waybill', 'act', 'ttn', 'contractdoc', 'recon', 'payroll', 'payslip', 'paysheet', 'tabel'];
 /** Широкие формы печатаются на альбомном листе. */
 const WIDE = ['waybill', 'act', 'payroll', 'tabel'];
+/** Готовые к расчёту листы правят только в документе: иначе бумага разойдётся с учётом. */
+const FIXED = ['labels', 'report'];
 /** Показать лист и напечатать. from: {kind, id} или {data} (для отчётов). */
 export async function printForm(name, from) {
   const land = WIDE.includes(name) || (name === 'report' && from.data.blocks.some(b => b.type === 'table' && b.cols.length > 7)), sheet = h('article.sheet' + (land ? '.land' : '') + (FORMAL.includes(name) ? '.form' : ''), spinner()), what = name === 'report' ? from.data.title : PRINTS[name];
   // альбомный лист: ориентацию задаём правилом @page — его понимают и старые браузеры
   const pg = land && h('style', '@page{size:A4 landscape;margin:10mm}'); if (pg) document.head.append(pg);
-  const demo = S.mode === 'demo', done = dialog({ title: what, cls: 'paper', body: [demo && h('p.hint.no-print', 'В демо можно посмотреть лист. В рабочей программе здесь кнопка «Напечатать»: на принтер или в PDF.'), sheet], buttons: [{ label: 'Закрыть' }, !demo && { label: 'Напечатать', ic: 'print', main: true, run: () => { const old = document.title; document.title = `${what} ${from.no || ''}`.trim(); window.print(); document.title = old; } }].filter(Boolean) });
+  const demo = S.mode === 'demo', done = dialog({ title: what, cls: 'paper', body: [demo && h('p.hint.no-print', 'В демо можно посмотреть лист. В рабочей программе здесь кнопка «Напечатать»: на принтер или в PDF.'), sheet], buttons: [{ label: 'Закрыть' }, !FIXED.includes(name) && { label: 'Править текст', ic: 'edit', run: () => { const on = !sheet.isContentEditable; sheet.contentEditable = on ? 'true' : 'false'; sheet.classList.toggle('live', on); if (on) { sheet.focus(); toast('Правьте прямо на листе. Изменения попадут только на бумагу, документ в программе останется прежним.'); } } }, !demo && { label: 'Напечатать', ic: 'print', main: true, run: () => { const old = document.title; document.title = `${what} ${from.no || ''}`.trim(); window.print(); document.title = old; } }].filter(Boolean) });
   try {
     let x = from; if (from.kind) { const { obj: o } = await call('get', { kind: from.kind, id: from.id }); from.no = o.no; const p = o.partner ? (await call('get', { kind: 'partner', id: o.partner }).catch(() => null))?.obj : null, k = o.contract ? (await call('get', { kind: 'contract', id: o.contract }).catch(() => null))?.obj : null; x = from.kind === 'contract' ? { o: { no: o.no, date: o.date || today(), withPal: org().palPrice > 0, palPrice: org().palPrice }, p, k: o } : { o, p, k }; }
     put(sheet, await FORMS[name](x)); if (S.org?.demo) sheet.prepend(h('div.stamp-demo', 'ОБРАЗЕЦ'));

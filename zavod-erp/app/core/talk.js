@@ -1,6 +1,6 @@
 // Обсуждение, файлы и уведомления: прикрепляются к любой записи, доступ — такой же, как к самой записи.
 import { fail, cmp, money, fdate } from './util.js';
-import { KINDS, docTitle, titleOf } from './schema.js';
+import { KINDS, docTitle, titleOf, optLabel } from './schema.js';
 import { can, closed, isBoss } from './rights.js';
 
 export const FILE_MAX = 25e6;
@@ -68,5 +68,11 @@ export const TALK_API = {
 // ————— события, о которых программа сообщает сама —————
 export const EVENTS = {
   task(e, o, prev, user) { if (o.who && o.who !== user?.id && prev?.who !== o.who && !o.done) tell(e, 'task', o, 'Вам поручена задача: ' + o.title + (o.due ? `, срок ${fdate(o.due)}` : ''), { user, to: [o.who], auto: true }); },
+  /** Новая жалоба: тому, кому поручили, а если никому — производству и руководителям. */
+  claim(e, o, prev, user) {
+    if (!['new', 'check', 'agree'].includes(o.state) || (prev && (!o.who || prev.who === o.who)) || (o.who && o.who === user?.id)) return;
+    const to = o.who ? [o.who] : e.list('user', u => !u.off && (u.role === 'production' || u.role === 'director')).map(u => u.id);
+    tell(e, 'claim', o, `Рекламация ${o.no}, ${e.name('partner', o.partner)}: ${optLabel(KINDS.claim.fields.what, o.what).toLowerCase()}${o.due ? `. Ответить до ${fdate(o.due)}` : ''}`, { user, to, auto: true });
+  },
   payout(e, o, prev, user) { if (o.state === 'req' && prev?.state !== 'req' && !isBoss(user)) tell(e, 'payout', o, `Согласуйте платёж ${money(o.sum)}: ${e.name('partner', o.partner) || e.name('employee', o.employee) || o.purpose || e.name('article', o.article)}`, { user, to: bosses(e), auto: true }); },
 };

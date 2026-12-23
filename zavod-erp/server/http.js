@@ -9,6 +9,7 @@ import { Engine } from '../app/core/engine.js';
 import { Service } from '../app/core/service.js';
 import { can, closed, isBoss } from '../app/core/rights.js';
 import { seedBase } from '../app/core/seed.js';
+import { upgrade } from '../app/core/upgrade.js';
 import { seedDemo, DEMO_USERS } from '../app/core/demo.js';
 import { FILE_MAX, parent } from '../app/core/talk.js';
 import { binOk, fail, nowISO, norm, uid } from '../app/core/util.js';
@@ -29,7 +30,7 @@ function loadStatic(root) {
 }
 
 export function createApp({ store, root, dataDir, tls, backupDir }) {
-  const eng = new Engine(store); eng.load(store.rows());
+  const eng = new Engine(store); eng.load(store.rows()); upgrade(eng);
   const auth = new Auth(eng, store), files = loadStatic(root), live = new Set();
   const svc = new Service(eng, {
     binOk, audit: a => store.audit(a),

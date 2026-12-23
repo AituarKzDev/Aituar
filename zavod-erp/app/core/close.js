@@ -6,6 +6,7 @@ import { runChecks } from './check.js';
 import { vatDue } from './reports-tax.js';
 import { payDue } from './reports-pay.js';
 import { tabelOf, taxName } from './pay.js';
+import { heldAdvances } from './reports-ops.js';
 
 const COST = new Set(['8110', '7110', '7210', '7310', '7470']);
 const okMonth = m => typeof m === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(m);
@@ -35,6 +36,9 @@ export function closeSteps(e, { month } = {}, user) {
   if (staff.length || sal.length) add('salary', 'Начислить зарплату', sal.length ? 'ok' : 'todo', sal.length ? `Начислена, документов: ${sal.length}` : `Сотрудников со ставкой: ${staff.length}, начисления за месяц нет`, sal.length ? { links: sal.map(o => ({ kind: 'salary', id: o.id, text: docTitle('salary', o) })) } : { open: { kind: 'salary', make: 1, preset: { date: full ? to : t } }, openLabel: 'Начислить' });
   const late = payDue(e).filter(x => x.till <= to && x.till < t);
   if (staff.length || sal.length) add('paytax', 'Заплатить налоги с прошлой зарплаты', late.length ? 'warn' : 'ok', late.length ? `Просрочено: ${[...new Set(late.map(x => taxName(x.tax)))].join(', ')} — всего ${money(Math.round(sum(late, x => x.left)))}` : 'Просроченных налогов с зарплаты нет', { open: { report: 'payroll' }, openLabel: 'Зарплата и налоги' });
+  // деньги под отчётом: пока сотрудник не отчитался, расхода в учёте нет
+  const held = heldAdvances(e, to), lateA = held.filter(x => x.late);
+  if (held.length || e.list('advrep', inM).length) add('advance', 'Собрать авансовые отчёты', lateA.length ? 'warn' : held.length ? 'tip' : 'ok', held.length ? `Под отчётом осталось ${money(Math.round(sum(held, x => x.v)))}: ${held.slice(0, 4).map(x => x.name).join(', ')}${held.length > 4 ? ` и ещё ${held.length - 4}` : ''}. ${lateA.length ? 'Дольше месяца — пора отчитаться или вернуть.' : 'Пока нет отчёта, эти деньги не попали в расходы.'}` : 'Все отчитались', { open: { report: 'advances' }, openLabel: 'Подотчётные деньги' });
   // 4. пересчёт склада и счётчики
   const inv = e.list('inventory', o => o.posted && o.date >= addDays(to, -5) && o.date <= addDays(to, 5));
   add('stock', 'Пересчитать склад', inv.length ? 'ok' : 'tip', inv.length ? 'Инвентаризация в конце месяца проведена' : 'Инвентаризации в конце месяца не было. Не обязательно, но так находят пересорт и потери.', inv.length ? { links: inv.map(o => ({ kind: 'inventory', id: o.id, text: docTitle('inventory', o) })) } : { open: { kind: 'inventory', make: 1 }, openLabel: 'Начать пересчёт' });

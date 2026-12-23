@@ -104,7 +104,7 @@ function syncMats(rows, need, ctx, norm = 'norm') {
 const CALC = {
   deal(o, ctx) { sell(o, ctx, ctx.get('partner', o.partner)?.disc); o.total = r2(o.goods + r2(o.deliv)); delete o.goods; },
   order(o, ctx) { const x = sell(o, ctx, ctx.get('partner', o.partner)?.disc); finish(o, ctx, x.pal); },
-  shipment(o, ctx) { const x = sell(o, ctx, 0); finish(o, ctx, x.pal, x.weight); },
+  shipment(o, ctx) { const x = sell(o, ctx, 0); finish(o, ctx, x.pal, x.weight); if (!o.carrier) o.trip = null; o.trip = o.trip ? r2(o.trip) : null; if (!o.trip) o.tripVat = false; },
   return(o, ctx) { sell(o, ctx, 0); o.total = o.goods; o.vatSum = vatPart(o.total, o.vat); delete o.goods; },
   palret(o) { o.total = r2(((o.got || 0) + (o.bad || 0)) * (o.price || 0)); },
   recipe(o, ctx) { for (const x of o.lines || []) { x.unit = ctx.get('item', x.item)?.unit || ''; x.qty = rnd(x.qty, 5); } },
@@ -132,7 +132,10 @@ const CALC = {
     o.mats = syncMats(o.mats, need, ctx, '_norm').map(({ diff, ...x }) => x);
   },
   meter(o) { for (const x of o.lines || []) if (x.now != null && x.prev != null) x.used = r3(x.now - x.prev); },
-  payin(o) { for (const x of o.lines || []) x.sum = r2(x.sum); },
+  payin(o, ctx) { for (const x of o.lines || []) x.sum = r2(x.sum); o.acc = ctx.get('article', o.article)?.acc || null; if (o.acc !== '1250') o.employee = null; },
+  claim(o) { if (!['disc', 'money'].includes(o.solve)) o.sum = null; },
+  offset(o) { const disc = o.type === 'disc'; o.vatSum = disc ? vatPart(r2(o.sum), o.vat || 0) : null; if (!disc) o.item = o.esf = null; },
+  advrep(o, ctx) { for (const x of o.lines || []) { x.sum = r2(x.sum); if (x.item && x.article) x.article = null; if (!x.item) x.qty = null; } o.total = r2(sum(o.lines || [], x => x.sum)); },
   employee(o) { if (!o.born && o.iin) o.born = bornOf(o.iin); },
   payout(o, ctx) {
     o.acc = ctx.get('article', o.article)?.acc || null; if (o.acc !== '3190') o.tax = null; if (o.acc !== '3350' || o.employee) o.staff = [];
@@ -167,7 +170,7 @@ export function cellChange(kind, table, row, name, o, ctx) {
   const selling = ['deal', 'order', 'shipment', 'return'].includes(kind) && table === 'lines';
   const buying = ['purchase', 'receipt'].includes(kind) && table === 'lines';
   if (selling) {
-    if (name === 'item') { row.unit = it?.unit; if (!o.byList) row.price = listPrice(ctx, row.item, o.vol, o.date, 0); if (isM3(it) && row.pal && !row.qty) row.qty = r3(row.pal * (it.n || 0)); }
+    if (name === 'item') { row.lot = null; row.unit = it?.unit; if (!o.byList) row.price = listPrice(ctx, row.item, o.vol, o.date, 0); if (isM3(it) && row.pal && !row.qty) row.qty = r3(row.pal * (it.n || 0)); }
     if (name === 'pal') row.qty = it?.n ? r3((row.pal || 0) * it.n) : row.qty;
     if (name === 'price' && o.byList) o.byList = false;
   }
