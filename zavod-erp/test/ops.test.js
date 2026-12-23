@@ -95,7 +95,7 @@ test('подотчёт: выдали, отчитался, вернул оста�
   // перерасход: завод должен сотруднику — это обязательство, а не долг перед заводом
   add('advrep', { employee: e.id, date: '2026-09-07', lines: [{ article: 'ar-office', sum: 5000 }] }); assert.equal(bal(), -5000); const b = rep(p, 'balance'); assert.ok(b.blocks.flatMap(z => z.rows || []).some(z => z.name.startsWith('Должны сотрудникам') && z.v === 5000)); assert.equal(tile(b, 'Баланс сходится').v, 0);
   setToday('2026-11-20'); eng.version++; add('payout', { date: '2026-10-01', account: 'acc-cash', article: 'ar-advance', employee: e.id, sum: 50000 }); assert.ok(call('home', {}).todo.some(z => z.text.startsWith('Не отчитались')));
-  const step = m => call('work', { name: 'close', p: { month: m } }).steps.find(x => x.id === 'advance'); assert.equal(step('2026-10').state, 'tip', 'выдали в этом месяце'); assert.match(step('2026-10').text, /45.000/); assert.equal(step('2026-09').state, 'ok'); assert.equal(step('2026-08'), undefined);
+  const step = m => call('work', { name: 'close', month: m }).steps.find(x => x.id === 'advance'); assert.equal(step('2026-10').state, 'tip', 'выдали в этом месяце'); assert.match(step('2026-10').text, /45.000/); assert.equal(step('2026-09').state, 'ok'); assert.equal(step('2026-08'), undefined);
   assert.throws(() => rep(p, 'advances', {}, 'sales'), /доступ|прав/i);
 });
 
