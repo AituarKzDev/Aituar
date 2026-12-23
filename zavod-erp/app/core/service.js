@@ -511,11 +511,13 @@ const PANEL = {
 };
 
 // ————— команды —————
+const PICS = ['logo', 'sign', 'stamp'];
 const API = {
   boot(p, user) {
     const e = this.eng, look = {};
     for (const k of LOOKUPS) look[k] = k === 'user' ? [...e.all(k)].filter(o => !o._del).map(o => ({ id: o.id, name: o.name, role: o.role, off: o.off })) : e.list(k).map(o => this.mask(k, o, user));
-    return { user: { id: user.id, name: user.name, role: user.role, login: user.login }, org: e.org || null, look, prices: e.prices.slice(0, 5), today: today(), ...(this.host.info?.(user) || {}) };
+    const org = e.org && { ...e.org, pics: PICS.filter(k => e.org[k]) }; if (org) for (const k of PICS) delete org[k]; // картинки грузятся только для печати
+    return { user: { id: user.id, name: user.name, role: user.role, login: user.login, favs: e.get('user', user.id)?.favs || [] }, org: org || null, look, prices: e.prices.slice(0, 5), today: today(), ...(this.host.info?.(user) || {}) };
   },
   list({ kind, q, where = {}, from, to, sort, offset = 0, limit = 100, del, mine }, user) {
     need(user, kind);
@@ -676,6 +678,14 @@ const API = {
   },
   importinfo(p, user) { return { kinds: IMPORTS.filter(x => can(user, x.kind, 'w')) }; },
   import({ target, rows, dry }, user) { const t = IMPORTS.find(x => x.id === target); if (!t) fail('Неизвестный вид загрузки'); need(user, t.kind, 'w'); return importRows(this.eng, target, rows, { user, dry }); },
+  /** Логотип — всем, подпись и печать — только тем, кому это разрешено ролью: кто выставляет счета. */
+  pics(p, user) { const o = this.eng.org || {}; return Object.fromEntries(PICS.map(k => [k, sees(user, KINDS.org.fields[k].mask) && o[k] || null])); },
+  /** Избранные страницы человека: одинаковы на любом компьютере, журнал не засоряют. */
+  fav({ route, title, on } = {}, user) {
+    const r = String(route || '').slice(0, 120), was = this.eng.get('user', user.id)?.favs || []; if (!/^[a-z]-[\w-]+$/i.test(r) || r.startsWith('n-')) fail('Эту страницу нельзя добавить в избранное');
+    const favs = on === false ? was.filter(x => x.r !== r) : was.some(x => x.r === r) ? was : [...was, { r, t: String(title || '').replace(/\s+/g, ' ').trim().slice(0, 80) }]; if (favs.length > 15) fail('В избранном уже 15 страниц — уберите лишние');
+    this.eng.quiet('user', user.id, { favs }); return { favs };
+  },
   me({ name, phone }, user) { return this.pack('user', this.eng.patch('user', user.id, { ...(name ? { name: String(name).slice(0, 100) } : {}), phone: phone ?? user.phone }, { user }), user); },
 };
 /** Партии товара, которые ещё лежат на складе: для колонки «Партия» в отгрузке. */

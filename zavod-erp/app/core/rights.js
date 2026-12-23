@@ -7,12 +7,12 @@ const g = (...pairs) => { const m = {}; for (const [ks, ops] of pairs) grant(m, 
 const ALL = Object.keys(KINDS).filter(k => !KINDS[k].sys && !KINDS[k].aux).join(' ');
 
 export const ROLES = {
-  admin: { name: 'Администратор', about: 'Всё, включая пользователей, настройки и резервные копии', can: g([ALL, 'rwpd']), see: ['cost', 'salary'], reports: '*', force: true },
-  director: { name: 'Директор', about: 'Видит всё, согласует заказы и платежи, меняет настройки завода', can: { ...g([ALL, 'rwpd']), user: 'r' }, see: ['cost', 'salary'], reports: '*', force: true },
+  admin: { name: 'Администратор', about: 'Всё, включая пользователей, настройки и резервные копии', can: g([ALL, 'rwpd']), see: ['cost', 'salary', 'seal'], reports: '*', force: true },
+  director: { name: 'Директор', about: 'Видит всё, согласует заказы и платежи, меняет настройки завода', can: { ...g([ALL, 'rwpd']), user: 'r' }, see: ['cost', 'salary', 'seal'], reports: '*', force: true },
   sales: {
     name: 'Менеджер продаж', about: 'Заявки, клиенты, заказы, планирование отгрузок, долги клиентов',
     can: g(['partner contract deal task claim', 'rwd'], ['order', 'rwpd'], ['shipment', 'rw'], ['return palret payin lab plan warehouse item price vehicle account article employee user org recipe equipment', 'r']),
-    see: [], reports: ['sales', 'debts', 'recon', 'top10', 'funnel', 'clients', 'abc', 'stock', 'portfolio', 'pallets', 'claims', 'lots', 'trips'],
+    see: ['seal'], reports: ['sales', 'debts', 'recon', 'top10', 'funnel', 'clients', 'abc', 'stock', 'portfolio', 'pallets', 'claims', 'lots', 'trips'],
   },
   warehouse: {
     name: 'Склад и отгрузка', about: 'Отгрузка машин, приход сырья, выпуск на склад, инвентаризация, поддоны',
@@ -27,7 +27,7 @@ export const ROLES = {
   accountant: {
     name: 'Бухгалтерия', about: 'Деньги, поступления, договоры, взаиморасчёты, зарплата, отчёты',
     can: { ...g([ALL, 'r'], ['partner contract receipt payin payout advrep cashmove offset salary opening palret return writeoff inventory transfer', 'rwpd'], ['account article asset employee item task tabel budget', 'rwd'], ['order shipment', 'rwp'], ['claim', 'rw']), user: 'r', org: 'r' },
-    see: ['cost', 'salary'], reports: '*',
+    see: ['cost', 'salary', 'seal'], reports: '*',
   },
   supply: {
     name: 'Снабжение', about: 'Потребность в сырье, заказы поставщикам, приход, заявки на оплату',
@@ -55,7 +55,7 @@ export function rolesOf(over) {
   const out = copy(STD);
   for (const [k, x] of Object.entries(over || {})) {
     if (FIXED.includes(k) || !x) continue; const b = STD[k] || (x.base !== 'admin' && STD[x.base]); if (!b) continue;
-    out[k] = { ...copy(b), ...(STD[k] ? {} : { name: x.name || 'Роль', about: x.about || b.about, base: x.base }), can: { ...b.can, ...x.can }, see: Object.keys({ cost: 1, salary: 1 }).filter(m => x.see?.[m] ?? b.see.includes(m)), rep: x.reports || {}, own: !!x.own };
+    out[k] = { ...copy(b), ...(STD[k] ? {} : { name: x.name || 'Роль', about: x.about || b.about, base: x.base }), can: { ...b.can, ...x.can }, see: ['cost', 'salary', 'seal'].filter(m => x.see?.[m] ?? b.see.includes(m)), rep: x.reports || {}, own: !!x.own };
   }
   return out;
 }

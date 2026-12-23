@@ -1,4 +1,5 @@
 // Поля ввода и показ значений. Тип поля берётся из описания в core/schema.js.
+import { pictureEditor } from './picture.js';
 import { h, icon, put, popup, closePop, chip, later, oops } from './dom.js';
 import { S, call, nameOf } from './api.js';
 import { KINDS, LOOKUPS, opt, titleOf } from '../core/schema.js';
@@ -23,6 +24,7 @@ export function show(F, v, { link, sign } = {}) {
     case 'e': { const x = opt(F, v); return !x ? String(v) : x[2] != null ? chip(x[1], x[2]) : x[1]; }
     case 'r': return link && can(S.user, F.ref) ? h('a.ref-link', { href: `#d-${F.ref}-${v}` }, nameOf(F.ref, v)) : nameOf(F.ref, v);
     case 'ph': return link && phoneKey(v) ? h('a', { href: 'tel:' + phoneKey(v) }, phone(v)) : phone(v);
+    case 'img': return h('span.pic-in', h('img', { src: v, alt: F.label }));
     default: return String(v);
   }
 }
@@ -80,6 +82,7 @@ export function editor(F, o) {
     }
     case 'r': return refEditor(F, o, at, fire);
     case 'ph': { const el = h('input.inp', { ...at, type: 'tel', value: phone(o.value), placeholder: '+7', oninput: () => fire(el.value), onblur: () => { el.value = phone(el.value); } }); return { el, input: el, focus: () => el.focus(), set(v) { if (document.activeElement !== el) el.value = phone(v); } }; }
+    case 'img': return pictureEditor(F, o, fire);
     default: {
       const email = F.name === 'email', el = h('input.inp', { ...at, type: 'text', inputmode: email ? 'email' : F.max === 12 ? 'numeric' : null, maxlength: F.max || 500, value: o.value || '', oninput: () => fire(el.value) });
       return { el, input: el, focus: () => el.focus(), set(v) { if (document.activeElement !== el) el.value = v || ''; } };

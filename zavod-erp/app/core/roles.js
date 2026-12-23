@@ -4,7 +4,7 @@ import { AREA_KINDS, FIXED, ops, rolesOf, stdRole, ROLES } from './rights.js';
 import { REPORTS } from './reports.js';
 import { fail, norm, uid } from './util.js';
 
-export const MASKS = { cost: 'Себестоимость, прибыль и деньги на счетах', salary: 'Зарплата сотрудников' };
+export const MASKS = { cost: 'Себестоимость, прибыль и деньги на счетах', salary: 'Зарплата сотрудников', seal: 'Подпись и печать завода в счетах и КП' };
 const OPS = { r: 'видит', w: 'меняет', p: 'проводит', d: 'удаляет' }, text = v => [...(v || '')].map(x => OPS[x]).filter(Boolean).join(', ') || 'нет доступа';
 
 /** Что изменилось в правах — словами, для журнала действий. */

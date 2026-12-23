@@ -5,8 +5,7 @@ import { KINDS, CLAIMS, CAUSES, SOLVES, SHIFTS, DEPTS, itemAcc, optLabel } from 
 import { vatOn, vatPart } from '../core/rules.js';
 import { fdate, fdateLong, fmt, money, qty, moneyWords, qtyWords, r2, sum, addDays, today, phone, count } from '../core/util.js';
 import { qr } from '../core/qr.js';
-import { logo } from './brand.js';
-import { T, sign, head, title, full, req, org, it, m2 } from './print.js';
+import { T, sign, badge, head, title, full, req, org, it, m2 } from './print.js';
 
 const pick = (list, v) => list.find(x => x[0] === v)?.[1] || '';
 const official = (form, n) => h('div.p-two', h('span'), h('span.p-small.r', n && [`Приложение ${n} к приказу Министра финансов`, h('br'), 'Республики Казахстан от 20 декабря 2012 года № 562', h('br')], 'Форма ' + form));
@@ -58,7 +57,7 @@ export const PAPERS = {
     const code = qr(`${location.origin}${location.pathname}#d-output-${o.id}`), draw = () => {
       box.className = 'labels n' + per.value; box.replaceChildren(...o.lines.flatMap(l => {
         const x = it(l.item) || {}, n = Math.max(1, Math.ceil((l.q1 || 0) / (x.n || 1) - 0.05)); if (!(l.q1 > 0)) return [];
-        return Array.from({ length: how.value === 'one' ? 1 : n }, (_, i) => h('section.label', h('header', logo({}), code && square(code)), h('p', x.l ? 'Блок стеновой из автоклавного газобетона' : ''), h('h2', [x.dens && 'D' + x.dens, x.l ? `${x.l}×${x.h}×${x.th}` : x.name].filter(Boolean).join(' ')), h('p.big', [x.cls && 'класс ' + x.cls, x.frost, x.pcs && `${x.pcs} шт`, x.n && `${qty(x.n)} м³`].filter(Boolean).join(' · ')),
+        return Array.from({ length: how.value === 'one' ? 1 : n }, (_, i) => h('section.label', h('header', badge({}), code && square(code)), h('p', x.l ? 'Блок стеновой из автоклавного газобетона' : ''), h('h2', [x.dens && 'D' + x.dens, x.l ? `${x.l}×${x.h}×${x.th}` : x.name].filter(Boolean).join(' ')), h('p.big', [x.cls && 'класс ' + x.cls, x.frost, x.pcs && `${x.pcs} шт`, x.n && `${qty(x.n)} м³`].filter(Boolean).join(' · ')),
           h('dl', h('dt', 'Партия'), h('dd', h('b', o.no)), h('dt', 'Выпущено'), h('dd', `${fdate(o.date)}, ${pick(SHIFTS, o.shift).toLowerCase()}`), h('dt', 'Поддон'), h('dd', how.value === 'one' ? '______' : `${i + 1} из ${n}`), h('dt', 'ОТК'), h('dd', '____________')), h('footer', [org().name, org().gost, org().phone && phone(org().phone)].filter(Boolean).join(' · '))));
       })); };
     per.onchange = how.onchange = draw; draw(); return [h('div.no-print.knobs', knob('Размер', per), knob('Количество', how)), box, code && h('p.p-small.no-print', 'QR-код открывает карточку этой партии на телефоне, если он в сети завода и вы вошли в программу.')];

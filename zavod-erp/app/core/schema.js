@@ -5,7 +5,7 @@ import { fmonth } from './util.js';
 import { SCHED, TAXES } from './pay.js';
 
 const f = t => (label, o) => ({ t, label, ...o });
-const s = f('s'), tx = f('tx'), n = f('n'), m = f('m'), i = f('i'), p = f('p'), d = f('d'), dt = f('dt'), tm = f('tm'), b = f('b'), ph = f('ph');
+const s = f('s'), tx = f('tx'), n = f('n'), m = f('m'), i = f('i'), p = f('p'), d = f('d'), dt = f('dt'), tm = f('tm'), b = f('b'), ph = f('ph'), img = f('img');
 const e = (label, opts, o) => ({ t: 'e', label, opts, ...o });
 const r = (label, ref, o) => ({ t: 'r', label, ref, ...o });
 const ro = { ro: 1 }, hid = { ro: 1, hide: 1 };
@@ -195,7 +195,7 @@ export const KINDS = {
   },
   user: {
     type: 'cat', one: 'Пользователь', many: 'Пользователи', icon: 'people',
-    fields: { name: s('Имя', { req: 1, span: 2 }), login: s('Логин', { req: 1 }), role: e('Роль', [], { req: 1, def: 'sales' }), phone: ph('Телефон'), employee: r('Сотрудник', 'employee'), off: b('Вход закрыт') },
+    fields: { name: s('Имя', { req: 1, span: 2 }), login: s('Логин', { req: 1 }), role: e('Роль', [], { req: 1, def: 'sales' }), phone: ph('Телефон'), employee: r('Сотрудник', 'employee'), off: b('Вход закрыт'), favs: { t: 'j', label: 'Избранное', ro: 1, hide: 1 } },
     form: [['name', 'login', 'role', 'phone', 'employee', 'off']], list: ['name', 'login', 'role', 'phone', 'off'], filters: ['role'], base: [],
   },
   org: {
@@ -210,14 +210,15 @@ export const KINDS = {
       disc: p('Скидка без согласования, %', { hint: 'Больше — заказ уходит на согласование директору' }), quoteDays: i('КП действует, дней', { def: 5 }),
       tax: p('Налоги сверх зарплаты одной ставкой, %', { hint: 'Нужно, только если в ведомости выбрано «Одной ставкой сверху». По закону РК программа считает сама' }), planM3: n('План продаж в месяц, м³'), planOut: n('План выпуска в месяц, м³'),
       payMin: m('Платежи только после согласования, начиная с суммы, ₸', { hint: 'Пусто — бухгалтер может провести платёж и без согласования' }), tiny: m('Мелкий долг не останавливает отгрузку, до ₸', { def: 1000, hint: 'Округления и копейки. Поставьте 0, если нужно строго' }), lock: d('Запрет изменений до даты', { hint: 'Документы раньше этой даты никто, кроме администратора, не изменит' }), neg: b('Разрешить уход склада в минус'),
-      lots: b('Кладовщик указывает партию в отгрузке', { hint: 'Выключено — партии списываются по очереди: раньше выпустили, раньше отгрузили' }), cert: s('Сертификат (номер)'), certTill: d('Сертификат действует до'), gost: s('Стандарт', { def: 'ГОСТ 31360-2007' }), quoteNote: tx('Текст в конце КП', { span: 2 }), extra: { t: 'j', label: 'Свои поля', ro: 1 }, rights: { t: 'j', label: 'Права ролей', ro: 1 }, demo: b('Демо-данные', { ro: 1, hideEmpty: 1 }),
+      lots: b('Кладовщик указывает партию в отгрузке', { hint: 'Выключено — партии списываются по очереди: раньше выпустили, раньше отгрузили' }), cert: s('Сертификат (номер)'), certTill: d('Сертификат действует до'), gost: s('Стандарт', { def: 'ГОСТ 31360-2007' }), quoteNote: tx('Текст в конце КП', { span: 2 }), extra: { t: 'j', label: 'Свои поля', ro: 1 }, rights: { t: 'j', label: 'Права ролей', ro: 1 },
+      logo: img('Логотип для документов', { w: 900, h: 420, hint: 'Пусто — печатается логотип STROY GOOD' }), sign: img('Подпись директора', { mask: 'seal', w: 700, h: 320, clear: 1, hint: 'Фото или скан на белой бумаге: фон уберётся сам. Встанет в счёт и КП' }), stamp: img('Печать завода', { mask: 'seal', w: 620, h: 620, clear: 1, hint: 'При печати счёта и КП печать с подписью можно выключить' }), demo: b('Демо-данные', { ro: 1, hideEmpty: 1 }),
     },
     tables: {
       pay: { label: 'Налоги с зарплаты по годам', about: 'В программе уже есть 2026 и 2027 год. Когда государство поменяет МРП, минимальную зарплату или ставку, добавьте строку с новым годом и впишите только то, что изменилось.', cols: { year: i('Год', { req: 1, w: 84 }), mrp: m('МРП, ₸', { w: 100 }), mzp: m('Мин. зарплата, ₸', { w: 120 }), opv: p('ОПВ, %'), vosms: p('ВОСМС, %'), ipn: p('ИПН, %'), opvr: p('ОПВР, %'), so: p('СО, %'), oosms: p('ООСМС, %'), sn: p('Соцналог, %') } },
       msgs: { label: 'Свои тексты сообщений для WhatsApp', about: 'Готовые тексты уже есть. Здесь — ваши, в том числе на казахском. В фигурных скобках программа подставит данные: ' + WORDS.map(w => '{' + w + '}').join(' ') + '. Новая строка — \\n.', cols: { kind: e('Где показывать', MSG_KINDS, { req: 1, w: 170 }), name: s('Название', { req: 1, w: 160 }), text: s('Текст', { req: 1, w: 460 }) } },
       offs: { label: 'Переносы выходных и свои нерабочие дни', about: 'Праздники Казахстана программа знает сама. Сюда — только отличия: официальный перенос выходного или остановка завода.', cols: { date: d('День', { req: 1 }), work: b('Рабочий день'), text: s('Почему', { w: 240 }) } },
     },
-    form: [{ t: 'Реквизиты', f: ['name', 'short', 'bin', 'address', 'phone', 'email', 'site', 'hours', 'boss', 'chief', 'store', 'acc', 'kbe', 'vat'] }, { t: 'Производство', f: ['mas', 'loads', 'workdays', 'planOut', 'fg', 'raw', 'cert', 'certTill', 'gost', 'lots'] }, { t: 'Продажи и доставка', f: ['disc', 'quoteDays', 'planM3', 'pal', 'palPrice', 'm3Price', 'kmPrice', 'minTruck', 'quoteNote'] }, { t: 'Учёт', f: ['tiny', 'payMin', 'lock', 'neg', 'tax'] }],
+    form: [{ t: 'Реквизиты', f: ['name', 'short', 'bin', 'address', 'phone', 'email', 'site', 'hours', 'boss', 'chief', 'store', 'acc', 'kbe', 'vat'] }, { t: 'Логотип, подпись и печать', f: ['logo', 'sign', 'stamp'] }, { t: 'Производство', f: ['mas', 'loads', 'workdays', 'planOut', 'fg', 'raw', 'cert', 'certTill', 'gost', 'lots'] }, { t: 'Продажи и доставка', f: ['disc', 'quoteDays', 'planM3', 'pal', 'palPrice', 'm3Price', 'kmPrice', 'minTruck', 'quoteNote'] }, { t: 'Учёт', f: ['tiny', 'payMin', 'lock', 'neg', 'tax'] }],
     list: ['name'], filters: [], base: [],
   },
 

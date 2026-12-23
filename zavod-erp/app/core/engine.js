@@ -102,6 +102,7 @@ export class Engine {
       case 'b': return v === true || v === 'true' || v === 1 || v === '1';
       case 'e': return F.opts.some(x => x[0] === String(v)) ? String(v) : trusted ? null : err('нет такого варианта');
       case 'r': return this.data[F.ref].has(String(v)) ? String(v) : trusted ? null : err('запись не найдена');
+      case 'img': return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(v) && v.length <= 700000 ? v : err('нужна картинка PNG или JPG до 500 КБ');
       case 'j': return v;
       default: return null;
     }
@@ -299,7 +300,7 @@ export class Engine {
       case 'b': return v ? 'да' : 'нет';
       case 'm': return money(v); case 'n': return fmt(v, F.dec ?? 3); case 'i': return fmt(v); case 'p': return fmt(v, 2) + ' %';
       case 'd': return fdate(v); case 'dt': return fdt(v);
-      case 'j': return '…';
+      case 'j': return '…'; case 'img': return `картинка, ${Math.max(1, Math.round(String(v).length * .75 / 1024))} КБ`;
       default: return String(v).slice(0, long ? 5000 : 200);
     }
   }

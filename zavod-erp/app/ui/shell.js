@@ -6,7 +6,7 @@ import { can, canReport, isBoss, baseOf, ROLES } from '../core/rights.js';
 import { CUBES, allowed } from '../core/cube.js';
 import { REPORTS } from '../core/reports.js';
 import { count, norm } from '../core/util.js';
-import { BRAND, logo } from './brand.js';
+import { BRAND, logo, mark } from './brand.js';
 
 // ————— меню: раздел → страницы. l — список, r — отчёт, w — рабочее место, s — служебная —————
 export const WORK = { funnel: ['Воронка продаж', 'funnel', 'deal'], ship: ['Доска отгрузок', 'truck', 'shipment'], plan: ['План и автоклавы', 'calendar', 'plan'], supply: ['Что закупить', 'cart', 'purchase'], bank: ['Выписка банка', 'bank', 'payin', 'p'], pays: ['Реестр платежей', 'moneyout', 'payout'], sale: ['Быстрая продажа', 'bolt', 'order', 'w'], close: ['Закрытие месяца', 'lock', 'opening', 'p'] };
@@ -37,7 +37,7 @@ export function pageInfo(route) {
 const CREATE = ['deal', 'order', 'shipment', 'payin', 'payout', 'batch', 'load', 'output', 'receipt', 'purchase', 'lab', 'palret', 'claim', 'advrep', 'task', 'partner'];
 
 // ————— вкладки —————
-export const tabs = []; let cur = null, views = {}, root, bar, main, side, bell;
+export const tabs = []; let cur = null, views = {}, root, bar, main, side, bell, star;
 export const setViews = (v, b) => { views = v; ringer = b; }; let ring = null, ringer = null;
 const parse = route => { const m = /^([a-z]+)(?:-([a-z0-9]+))?(?:-(.+))?$/i.exec(route) || []; return { type: m[1] || 'home', name: m[2], id: m[3] }; };
 const MAX = 14;
@@ -78,7 +78,8 @@ const nearest = t => (t.type === 'd' || t.type === 'n') && t.route !== 'd-org-ma
 function show(t) {
   closePop(); if (cur && cur !== t) { cur.scroll = main.scrollTop; cur.el.hidden = true; } const same = cur === t; cur = t; t.used = ++seq; t.el.hidden = false; t.load?.(); if (!same) main.scrollTop = t.scroll;
   if (location.hash.slice(1) !== t.route) history.pushState(null, '', '#' + t.route);
-  if (!same) { const d = $$('.side a[data-r]').find(a => a.dataset.r === nearest(t))?.closest('details'); if (d) d.open = true; }
+  if (!same) { const near = nearest(t), d = $$('.side details:not(.favs) a[data-r]').find(a => a.dataset.r === near)?.closest('details'); if (d && !favOf(t.route)) d.open = true; }
+  if (t.type === 'd' && t.route !== 'd-org-main') { const k = 'recent-' + S.user.id; local.set(k, [t.route, ...(local.get(k) || []).filter(r => r !== t.route)].slice(0, 20)); }
   document.title = t.title + ' — ' + BRAND; document.body.classList.remove('nav'); if (t.stale) { t.stale = false; t.refresh?.(); } t.onshow?.(); paint(); save();
 }
 export async function close(t = cur, force) {
@@ -108,30 +109,52 @@ function paint() {
   put(bar, tabs.map(t => h('div', { class: 'tab' + (t === cur ? ' on' : ''), onauxclick: e => { if (e.button === 1) { e.preventDefault(); close(t); } } }, h('a', { href: '#' + t.route, 'aria-current': t === cur ? 'page' : null, title: t.title, onclick: e => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); show(t); } }, icon(t.ic || 'dot'), h('span', t.title), t.dirty && h('b.dirty', { title: 'Есть несохранённые изменения' })), t.route !== 'home' && h('button', { type: 'button', 'aria-label': 'Закрыть вкладку ' + t.title, onclick: () => close(t) }, icon('x')))));
   $('.tab.on', bar)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   const c = $('.crumb', root); if (c) put(c, cur?.route !== 'home' && h('button', { type: 'button', 'aria-label': 'Назад', onclick: () => close() }, icon('left')), h('strong', cur?.title || ''));
-  const near = cur && nearest(cur); for (const a of $$('.side a[data-r]')) { a.classList.toggle('on', a.dataset.r === cur?.route); a.classList.toggle('near', a.dataset.r === near && near !== cur.route); }
+  const near = cur && nearest(cur), fav = cur && favOf(cur.route); for (const a of $$('.side a[data-r]')) { const mine = !fav || !!a.closest('.favs'); a.classList.toggle('on', mine && a.dataset.r === cur?.route); a.classList.toggle('near', mine && a.dataset.r === near && near !== cur.route); }
+  for (const d of $$('.side details')) d.classList.toggle('has', !!$('a.on, a.near', d));
+  if (star) { const may = cur && canFav(cur.route); star.classList.toggle('on', !!fav); star.disabled = !may; star.title = fav ? 'Убрать страницу из избранного' : 'Добавить страницу в избранное'; star.setAttribute('aria-label', star.title); star.setAttribute('aria-pressed', String(!!fav)); }
   document.title = (cur?.title || '') + ' — ' + BRAND;
 }
 
 // ————— боковое меню —————
 const KEEP = ['l-user', 'l-article', 'l-account', 'l-warehouse', 'l-employee', 'l-recipe', 'l-equipment', 'l-budget'];
 const inMenu = r => pageInfo(r).ok && pageInfo(r).label && (!KEEP.includes(r) || can(S.user, r.slice(2), 'w'));
+const slim = () => local.get('slim', false) && matchMedia('(min-width:901px)').matches;
 function drawSide() {
   const openSec = local.get('sec', 'Главное'), org = S.org?.short || S.org?.name || '', plain = s => norm(s).replace(/[^a-zа-я0-9]/g, '').replace(/^(тоо|ип|ао)/, '');
-  put(side, h('a.brand', { href: '#home', title: 'Рабочий стол', onclick: e => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); go('home'); } }, logo(), org && plain(org) !== plain(BRAND) && h('small', org)),
-    h('nav', { 'aria-label': 'Разделы' }, MENU.map(([name, ic, list]) => {
-      const ok = list.filter(inMenu).map(r => [r, pageInfo(r)]); if (!ok.length) return null; const docs = ok.filter(x => x[0][0] !== 'r'), reps = ok.filter(x => x[0][0] === 'r'), link = ([r, x]) => h('a', { href: '#' + r, data: { r }, onclick: e => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); go(r); } }, h('span', x.label));
-      const d = h('details.sec', { open: name === openSec }, h('summary', icon(ic), h('span', name), icon('down', 'chev')), h('div', docs.map(link), reps.length > 0 && [docs.length > 1 && reps.length > 1 && h('small.cap', 'Отчёты'), reps.map(link)]));
-      d.addEventListener('toggle', () => { if (d.open) { local.set('sec', name); for (const x of $$('details.sec', side)) if (x !== d) x.open = false; } }); return d;
-    })));
+  const link = ([r, x]) => h('a', { href: '#' + r, data: { r }, onclick: e => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); go(r); } }, h('span', x.label));
+  // узкое меню: раздел открывается списком сбоку
+  const sec = (name, ic, docs, reps, cls, open) => {
+    const sum = h('summary', icon(ic), h('span', name), icon('down', 'chev')), item = ([r, x]) => ({ label: x.label, ic: x.ic, on: cur?.route === r, run: () => go(r) });
+    sum.addEventListener('click', e => { if (!slim()) return; e.preventDefault(); menu(sum, [{ head: name }, ...docs.map(item), docs.length && reps.length ? '-' : null, ...reps.map(item)], { beside: true, width: 250 }); });
+    return h('details', { class: ('sec ' + cls).trim(), open, title: slim() ? name : null }, sum, h('div', docs.map(link), reps.length > 0 && [docs.length > 1 && reps.length > 1 && h('small.cap', 'Отчёты'), reps.map(link)]));
+  };
+  const favs = (S.user.favs || []).map(x => [x.r, pageInfo(x.r), x.t]).filter(x => x[1].ok).map(([r, x, t]) => [r, /^[dc]-/.test(r) && r !== 'd-org-main' && r !== 'c-new' ? { ...x, label: names()[r] || t || x.label } : x]);
+  const own = favs.length ? sec('Избранное', 'star', favs, [], 'favs', local.get('favs', true)) : null; own?.addEventListener('toggle', () => local.set('favs', own.open));
+  const fold = h('button.fold', { type: 'button', onclick: () => { local.set('slim', !local.get('slim', false)); drawSide(); paint(); } });
+  put(side, h('a.brand', { href: '#home', title: 'Рабочий стол', onclick: e => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); go('home'); } }, logo(), mark(), org && plain(org) !== plain(BRAND) && h('small', org)),
+    h('nav', { 'aria-label': 'Разделы' }, own, MENU.map(([name, ic, list]) => {
+      const ok = list.filter(inMenu).map(r => [r, pageInfo(r)]); if (!ok.length) return null;
+      const d = sec(name, ic, ok.filter(x => x[0][0] !== 'r'), ok.filter(x => x[0][0] === 'r'), '', name === openSec);
+      d.addEventListener('toggle', () => { if (d.open) { local.set('sec', name); for (const x of $$('details.sec:not(.favs)', side)) if (x !== d) x.open = false; } }); return d;
+    })), fold);
+  const on = local.get('slim', false); root?.classList.toggle('slim', on); put(fold, icon(on ? 'right' : 'left'), h('span', 'Свернуть меню')); fold.title = on ? 'Развернуть меню' : ''; fold.setAttribute('aria-label', on ? 'Развернуть меню' : 'Свернуть меню');
+}
+
+// ————— избранное: страницы, которые нужны каждый день. Хранится у пользователя, одинаково на любом компьютере —————
+const favOf = r => (S.user?.favs || []).find(x => x.r === r), canFav = r => /^[lrwsdc]-/.test(r) && !r.startsWith('n-');
+async function favourite(t = cur) {
+  if (!t || !canFav(t.route)) return; const on = !favOf(t.route);
+  try { S.user.favs = (await call('fav', { route: t.route, title: t.title, on })).favs; drawSide(); paint(); toast(on ? `«${t.title}» теперь в избранном — первая строка меню` : 'Убрали из избранного', 'info'); } catch (e) { oops(e); }
 }
 
 // ————— поиск по всей программе —————
 function palette() {
   let rows = [], i = 0, n = 0; const inp = h('input.inp', { type: 'search', placeholder: 'Клиент, номер документа, БИН, телефон, раздел…', 'aria-label': 'Поиск', autocomplete: 'off' }), out = h('div.found');
   const pages = MENU.flatMap(m => m[2]).map(r => ({ r, ...pageInfo(r) })).filter(x => x.ok && x.label);
-  const draw = () => put(out, rows.map((x, k) => h('button', { type: 'button', class: k === i ? 'cur' : '', onclick: () => run(x) }, icon(x.ic || KINDS[x.kind]?.icon), h('span', x.name || x.label, h('small', x.r ? 'Раздел' : [KINDS[x.kind].one, x.sub].filter(Boolean).join(' · '))))), !rows.length && h('p.none', inp.value.trim().length > 1 ? 'Ничего не нашлось' : 'Введите хотя бы две буквы или цифры'));
+  const last = (local.get('recent-' + S.user.id) || []).filter(r => r !== cur?.route && pageInfo(r).ok && names()[r]).slice(0, 10).map(r => ({ r, name: names()[r], ic: pageInfo(r).ic, sub: pageInfo(r).label })); rows = last;
+  const draw = () => put(out, rows === last && last.length > 0 && h('p.cap', 'Недавно открывали'), rows.map((x, k) => h('button', { type: 'button', class: k === i ? 'cur' : '', onclick: () => run(x) }, icon(x.ic || KINDS[x.kind]?.icon), h('span', x.name || x.label, h('small', x.r ? x.sub || 'Раздел' : [KINDS[x.kind].one, x.sub].filter(Boolean).join(' · '))))), !rows.length && h('p.none', inp.value.trim().length > 1 ? 'Ничего не нашлось' : 'Введите хотя бы две буквы или цифры'));
   let shut; const run = x => { shut(null); x.r ? go(x.r) : open(x); };
-  const look = later(async () => { const q = inp.value.trim().toLowerCase(), my = ++n, menuHits = pages.filter(p => q && p.label.toLowerCase().includes(q)).slice(0, 5); let r = []; if (q.length > 1) try { r = (await call('search', { q })).rows; } catch (e) { oops(e); } if (my !== n) return; rows = [...menuHits, ...r]; i = 0; draw(); }, 160);
+  const look = later(async () => { const q = inp.value.trim().toLowerCase(), my = ++n; if (!q) { rows = last; i = 0; return draw(); } const menuHits = pages.filter(p => q && p.label.toLowerCase().includes(q)).slice(0, 5); let r = []; if (q.length > 1) try { r = (await call('search', { q })).rows; } catch (e) { oops(e); } if (my !== n) return; rows = [...menuHits, ...r]; i = 0; draw(); }, 160);
   inp.addEventListener('input', look); inp.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); i = (i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % (rows.length || 1); draw(); $('.cur', out)?.scrollIntoView({ block: 'nearest' }); } if (e.key === 'Enter') { e.preventDefault(); if (rows[i]) run(rows[i]); } });
   draw(); dialog({ title: 'Поиск', cls: 'palette', body: [inp, out], onopen: (d, c) => { shut = c; inp.focus(); } });
 }
@@ -141,9 +164,10 @@ export function theme(set) { if (set !== undefined) local.set('theme', set); con
 
 export function mount(host, actions) {
   side = h('aside.side'); bar = h('div.tabs', { role: 'navigation', 'aria-label': 'Открытые вкладки' }); main = h('main.main', { id: 'main', tabindex: -1 }); bell = h('span.net', { hidden: true }, 'Нет связи с сервером');
+  star = h('button.icon.star', { type: 'button', onclick: () => favourite() }, icon('star'));
   const plus = btn('Создать', () => menu(plus, CREATE.filter(k => can(S.user, k, 'w')).map(k => ({ label: KINDS[k].one, ic: KINDS[k].icon, run: () => create(k) }))), { ic: 'plus', cls: 'dark', title: 'Создать документ' });
   const who = h('button.who', { type: 'button', 'aria-haspopup': 'menu', onclick: () => menu(who, userMenu(actions)) }, h('span.ava', { 'aria-hidden': 'true' }, (S.user.name.match(/[a-zа-яёәғқңөұүһі]+/gi) || ['•']).slice(0, 2).map(x => x[0]).join('').toUpperCase()), h('span', h('b', S.user.name), h('small', ROLES[S.user.role]?.name)));
-  ring = ringer?.(); root = h('div.app', side, h('div.shade', { onclick: () => document.body.classList.remove('nav') }), h('div.work', h('header.top', h('button.icon.burger', { type: 'button', 'aria-label': 'Меню', onclick: () => document.body.classList.toggle('nav') }, icon('menu')), h('div.crumb'), h('button.search', { type: 'button', onclick: palette }, icon('search'), h('span', 'Поиск: клиент, номер, БИН'), h('kbd', 'Ctrl K')), bell, S.mode === 'demo' && h('span.demo', 'Демо: вымышленный завод'), plus, ring.el, who), bar, main));
+  ring = ringer?.(); root = h('div.app', side, h('div.shade', { onclick: () => document.body.classList.remove('nav') }), h('div.work', h('header.top', h('button.icon.burger', { type: 'button', 'aria-label': 'Меню', onclick: () => document.body.classList.toggle('nav') }, icon('menu')), h('div.crumb'), h('button.search', { type: 'button', onclick: palette }, icon('search'), h('span', 'Поиск: клиент, номер, БИН'), h('kbd', 'Ctrl K')), star, bell, S.mode === 'demo' && h('span.demo', 'Демо: вымышленный завод'), plus, ring.el, who), bar, main));
   put(host, root); drawSide();
   const kept = local.get('tabs')?.user === S.user.id ? local.get('tabs') : null, want = location.hash.slice(1), may = r => r && !r.startsWith('n-') && pageInfo(r).ok;
   add('home', {}, true); for (const r of kept?.list || []) if (r !== 'home' && may(r)) add(r, {}, true);
@@ -155,7 +179,7 @@ export const keepTitle = (route, title) => { const n = names(); n[route] = title
 
 function userMenu(a) {
   const t = theme();
-  return [{ head: ROLES[S.user.role]?.about }, a.password && { label: 'Сменить пароль', ic: 'lock', run: a.password }, ...(a.roles?.() || []), '-',
+  return [{ head: ROLES[S.user.role]?.about }, cur && canFav(cur.route) && matchMedia('(max-width:640px)').matches && { label: favOf(cur.route) ? 'Убрать страницу из избранного' : 'Добавить страницу в избранное', ic: 'star', run: () => favourite() }, a.password && { label: 'Сменить пароль', ic: 'lock', run: a.password }, ...(a.roles?.() || []), '-',
     { label: 'Светлая тема', ic: 'sun', on: t === 'light', run: () => theme('light') }, { label: 'Тёмная тема', ic: 'moon', on: t === 'dark', run: () => theme('dark') }, { label: 'Как в системе', ic: 'gear', on: !t, run: () => theme(null) }, '-',
     { label: 'Как пользоваться', ic: 'info', run: () => go('s-help') }, a.reset && { label: 'Вернуть демо к началу', ic: 'refresh', run: a.reset }, a.logout && { label: 'Выйти', ic: 'out', run: a.logout }];
 }

@@ -126,11 +126,12 @@ export async function insist(fn) { try { return await fn(); } catch (e) { if (!e
 // ————— всплывающие списки —————
 let pop = null;
 export function closePop() { pop?.kill(); }
-export function popup(anchor, el, { width, onclose, align = 'left' } = {}) {
+export function popup(anchor, el, { width, onclose, align = 'left', beside } = {}) {
   closePop(); el.classList.add('pop'); const host = anchor.closest('dialog') || document.body; host.append(el);
   const place = () => {
     const a = anchor.getBoundingClientRect(), W = document.documentElement.clientWidth, H = window.innerHeight, w = Math.min(width || Math.max(a.width, 200), W - 16);
     el.style.minWidth = w + 'px'; el.style.maxWidth = Math.min(W - 16, Math.max(w, 460)) + 'px';
+    if (beside) { el.style.maxHeight = H - 16 + 'px'; el.style.left = a.right + 6 + 'px'; el.style.top = Math.max(8, Math.min(a.top, H - Math.min(el.scrollHeight + 2, H - 16) - 8)) + 'px'; return; }
     const b = el.getBoundingClientRect(), below = H - a.bottom - 12, above = a.top - 12, up = b.height > below && above > below; el.style.maxHeight = Math.max(140, Math.min(up ? above : below, 460)) + 'px';
     const hh = Math.min(el.scrollHeight + 2, Math.max(140, Math.min(up ? above : below, 460)));
     el.style.top = (up ? Math.max(8, a.top - hh - 4) : a.bottom + 4) + 'px'; el.style.left = Math.max(8, Math.min(align === 'right' ? a.right - b.width : a.left, W - b.width - 8)) + 'px';

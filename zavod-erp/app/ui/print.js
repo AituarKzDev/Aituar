@@ -1,5 +1,5 @@
 // Печатные формы: КП, счёт, договор, накладная, паспорт качества и другие. Каждая форма — функция, которая собирает лист.
-import { h, icon, put, btn, toast, oops, spinner, dialog } from './dom.js';
+import { h, icon, put, btn, toast, oops, spinner, dialog, local, $ } from './dom.js';
 import { S, call, nameOf } from './api.js';
 import { KINDS, opt, optLabel, HOW, SHIFTS, DEPTS } from '../core/schema.js';
 import { TAXES, HELD, OVER, MARKS, taxName, taxTill, parseMarks, daysOf, dayOff } from '../core/pay.js';
@@ -31,7 +31,13 @@ export const printsFor = (kind, o) => (KINDS[kind].prints || []).filter(p => p =
 const officeNote = () => h('p.p-small.no-print', 'Форма составлена по образцу приказа № 562. Перед первым использованием сверьте её с бухгалтером.');
 /** Фирменная шапка: логотип, реквизиты и полоса-блок. Свой логотип для печати можно загрузить в настройках завода. */
 const rule = () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 720 8'); s.setAttribute('preserveAspectRatio', 'none'); s.setAttribute('class', 'p-rule'); s.setAttribute('aria-hidden', 'true'); for (const [d, f] of [['M0 4H715L719 8H4Z', RED], ['M0 0H715V4.6H0Z', YELLOW]]) { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', f); s.append(p); } return s; };
-export const head = () => [h('div.p-head', org().logo ? h('img', { src: org().logo, alt: org().short || org().name || '' }) : logo({ tag: true }), h('div', h('b.p-org', org().name || 'Название завода'), h('div', [org().bin && 'БИН ' + org().bin, org().address].filter(Boolean).join(', ')), h('div', [org().phone && 'тел. ' + phone(org().phone), org().email, org().site].filter(Boolean).join(' · ')))), rule()];
+let pics = {}, picsOf = null;
+/** Свой логотип, подпись и печать: сервер отдаёт их только для печати, один раз до следующей правки настроек. */
+async function loadPics() { if (!org().pics?.length) { pics = {}; picsOf = null; } else if (picsOf !== org().rev) { pics = await call('pics'); picsOf = org().rev; } }
+export const badge = o => pics.logo ? h('img.logo', { src: pics.logo, alt: org().short || org().name || '' }) : logo(o);
+/** Подпись и печать картинкой — в счёт и КП. На первичных документах ставят живую подпись. */
+const seal = () => (pics.sign || pics.stamp) && h('div.p-seal', sign('Директор', org().boss), pics.sign && h('img.is-sign', { src: pics.sign, alt: '' }), pics.stamp && h('img.is-stamp', { src: pics.stamp, alt: '' }));
+export const head = () => [h('div.p-head', badge({ tag: true }), h('div', h('b.p-org', org().name || 'Название завода'), h('div', [org().bin && 'БИН ' + org().bin, org().address].filter(Boolean).join(', ')), h('div', [org().phone && 'тел. ' + phone(org().phone), org().email, org().site].filter(Boolean).join(' · ')))), rule()];
 export const title = (t, sub) => h('div.p-title', h('h1', t), sub && h('p', sub));
 const mgr = o => { const u = nameOf('user', o.manager); return u && u !== '…' ? u : ''; };
 const char = i => [i.dens && 'D' + i.dens, i.cls && 'класс ' + i.cls, i.frost && 'морозостойкость ' + i.frost, i.l && `${i.l}×${i.h}×${i.th} мм`, i.pcs && `${i.pcs} шт на поддоне`, i.n && `${qty(i.n)} м³ на поддоне`].filter(Boolean).join(', ');
@@ -40,14 +46,14 @@ const FORMS = {
   quote({ o, p }) {
     const till = addDays(o.date, org().quoteDays || 5), blocks = o.lines.map(l => it(l.item)).filter(i => i?.type === 'product'), vat = o.vat ?? (org().vat === false ? 0 : 16);
     return [head(), title('Коммерческое предложение', `№ ${o.no} от ${fdateLong(o.date)}`), h('p', h('b', 'Для: '), p ? full(p) : [o.contact, o.phone && phone(o.phone)].filter(Boolean).join(', ') || 'заказчика', o.object && `. Объект: ${o.object}`), h('p', 'Предлагаем поставку газобетонных блоков автоклавного твердения собственного производства:'), goods({ ...o, vat, vatSum: o.vatSum ?? (vat ? r2(o.total * vat / (100 + vat)) : 0) }), h('p', h('b', 'Сумма прописью: '), moneyWords(o.total)),
-      blocks.length > 0 && [h('h3', 'Характеристики'), h('ul', [...new Set(blocks)].map(i => h('li', h('b', i.name), ' — ', char(i)))), h('p', [org().gost && `Продукция соответствует ${org().gost}.`, org().cert && `Сертификат ${org().cert}${org().certTill ? ` действует до ${fdate(org().certTill)}` : ''}.`].filter(Boolean).join(' '))], h('p', h('b', 'Предложение действует до ' + fdateLong(till)), ' ', org().quoteNote), sign('Менеджер', mgr(o)), h('p', org().phone && 'Телефон: ' + phone(org().phone))];
+      blocks.length > 0 && [h('h3', 'Характеристики'), h('ul', [...new Set(blocks)].map(i => h('li', h('b', i.name), ' — ', char(i)))), h('p', [org().gost && `Продукция соответствует ${org().gost}.`, org().cert && `Сертификат ${org().cert}${org().certTill ? ` действует до ${fdate(org().certTill)}` : ''}.`].filter(Boolean).join(' '))], h('p', h('b', 'Предложение действует до ' + fdateLong(till)), ' ', org().quoteNote), sign('Менеджер', mgr(o)), h('p', org().phone && 'Телефон: ' + phone(org().phone)), seal()];
   },
   pricelist({ o }) { return [head(), title('Прайс-лист', `действует с ${fdateLong(o.date)} Цены в тенге${org().vat === false ? '' : ', с НДС'}`), T(['Наименование', 'Ед.', `до ${qty(o.m1)} м³`, `от ${qty(o.m1)} м³`, `от ${qty(o.m2)} м³`, `от ${qty(o.m3)} м³`], o.lines.map(l => [it(l.item)?.name, it(l.item)?.unit, { n: fmt(l.p0, 2) }, { n: fmt(l.p1 ?? l.p0, 2) }, { n: fmt(l.p2 ?? l.p1 ?? l.p0, 2) }, { n: fmt(l.p3 ?? l.p2 ?? l.p1 ?? l.p0, 2) }])), org().palPrice > 0 && h('p', `Поддон — залог ${fmt(org().palPrice)} ₸, возвращаем деньги при возврате целого поддона.`), org().m3Price > 0 && h('p', `Доставка по городу — ${fmt(org().m3Price)} ₸ за м³${org().minTruck ? ` при загрузке машины от ${org().minTruck} поддонов` : ''}.`), h('p', org().quoteNote)]; },
   invoice({ o, p, k }) {
     const a = ctx.get('account', org().acc) || (S.look.account || []).find(x => x.type === 'bank') || {};
     return [head(), h('p.p-small', 'Внимание! Оплата данного счёта означает согласие с условиями поставки товара. Товар отпускается по факту прихода денег на счёт поставщика, при наличии доверенности и документа, удостоверяющего личность.'), h('h3', 'Образец платёжного поручения'),
       h('table.p.bank', h('tbody', h('tr', h('td', { colspan: 2 }, h('b', 'Бенефициар: '), h('br'), org().name, h('br'), 'БИН: ' + (org().bin || '')), h('td', h('b', 'ИИК'), h('br'), a.iik || ''), h('td', h('b', 'Кбе'), h('br'), org().kbe || '17')), h('tr', h('td', { colspan: 2 }, 'Банк бенефициара:', h('br'), a.bank || ''), h('td', h('b', 'БИК'), h('br'), a.bik || ''), h('td', h('b', 'Код назначения платежа'), h('br'), '710')))),
-      title(`Счёт на оплату № ${o.no} от ${fdateLong(o.date)}`), h('p', h('b', 'Поставщик: '), orgLine()), h('p', h('b', 'Покупатель: '), req(p)), h('p', h('b', 'Договор: '), k ? `№ ${k.no}${k.date ? ' от ' + fdate(k.date) : ''}` : 'Без договора'), goods(o), h('p', `Всего наименований ${o.lines.length + (o.deliv ? 1 : 0)}, на сумму ${m2(o.pay ?? o.total)} KZT`), h('p', h('b', 'Всего к оплате: '), moneyWords(o.pay ?? o.total)), sign('Исполнитель', mgr(o))];
+      title(`Счёт на оплату № ${o.no} от ${fdateLong(o.date)}`), h('p', h('b', 'Поставщик: '), orgLine()), h('p', h('b', 'Покупатель: '), req(p)), h('p', h('b', 'Договор: '), k ? `№ ${k.no}${k.date ? ' от ' + fdate(k.date) : ''}` : 'Без договора'), goods(o), h('p', `Всего наименований ${o.lines.length + (o.deliv ? 1 : 0)}, на сумму ${m2(o.pay ?? o.total)} KZT`), h('p', h('b', 'Всего к оплате: '), moneyWords(o.pay ?? o.total)), sign('Исполнитель', mgr(o)), seal()];
   },
   contractdoc({ o, p, k }) {
     const c = k || {}, defer = (c.terms || p?.terms) === 'defer', days = c.days || p?.days, a = ctx.get('account', org().acc) || {}, n = (t, ...x) => [h('h3', t), x.filter(Boolean).map(y => h('p.cl', y))];
@@ -150,16 +156,18 @@ const FORMAL = ['cashin', 'cashout', 'advance', 'proxy', 'waybill', 'act', 'ttn'
 /** Широкие формы печатаются на альбомном листе. */
 const WIDE = ['waybill', 'act', 'payroll', 'tabel'];
 /** Готовые к расчёту листы правят только в документе: иначе бумага разойдётся с учётом. */
-const FIXED = ['labels', 'report'];
+const FIXED = ['labels', 'report'], SEALED = ['invoice', 'quote'];
 /** Показать лист и напечатать. from: {kind, id} или {data} (для отчётов). */
 export async function printForm(name, from) {
   const land = WIDE.includes(name) || (name === 'report' && from.data.blocks.some(b => b.type === 'table' && b.cols.length > 7)), sheet = h('article.sheet' + (land ? '.land' : '') + (FORMAL.includes(name) ? '.form' : ''), spinner()), what = name === 'report' ? from.data.title : PRINTS[name];
   // альбомный лист: ориентацию задаём правилом @page — его понимают и старые браузеры
   const pg = land && h('style', '@page{size:A4 landscape;margin:10mm}'); if (pg) document.head.append(pg);
-  const demo = S.mode === 'demo', done = dialog({ title: what, cls: 'paper', body: [demo && h('p.hint.no-print', 'В демо можно посмотреть лист. В рабочей программе здесь кнопка «Напечатать»: на принтер или в PDF.'), sheet], buttons: [{ label: 'Закрыть' }, !FIXED.includes(name) && { label: 'Править текст', ic: 'edit', run: () => { const on = !sheet.isContentEditable; sheet.contentEditable = on ? 'true' : 'false'; sheet.classList.toggle('live', on); if (on) { sheet.focus(); toast('Правьте прямо на листе. Изменения попадут только на бумагу, документ в программе останется прежним.'); } } }, !demo && { label: 'Напечатать', ic: 'print', main: true, run: () => { const old = document.title; document.title = `${what} ${from.no || ''}`.trim(); window.print(); document.title = old; } }].filter(Boolean) });
+  const demo = S.mode === 'demo', top = h('div.p-top.no-print', demo && h('p.hint', 'В демо можно посмотреть лист. В рабочей программе здесь кнопка «Напечатать»: на принтер или в PDF.')), done = dialog({ title: what, cls: 'paper', body: [top, sheet], buttons: [{ label: 'Закрыть' }, !FIXED.includes(name) && { label: 'Править текст', ic: 'edit', run: () => { const on = !sheet.isContentEditable; sheet.contentEditable = on ? 'true' : 'false'; sheet.classList.toggle('live', on); if (on) { sheet.focus(); toast('Правьте прямо на листе. Изменения попадут только на бумагу, документ в программе останется прежним.'); } } }, !demo && { label: 'Напечатать', ic: 'print', main: true, run: () => { const old = document.title; document.title = `${what} ${from.no || ''}`.trim(); window.print(); document.title = old; } }].filter(Boolean) });
   try {
     let x = from; if (from.kind) { const { obj: o } = await call('get', { kind: from.kind, id: from.id }); from.no = o.no; const p = o.partner ? (await call('get', { kind: 'partner', id: o.partner }).catch(() => null))?.obj : null, k = o.contract ? (await call('get', { kind: 'contract', id: o.contract }).catch(() => null))?.obj : null; x = from.kind === 'contract' ? { o: { no: o.no, date: o.date || today(), withPal: org().palPrice > 0, palPrice: org().palPrice }, p, k: o } : { o, p, k }; }
-    put(sheet, await FORMS[name](x)); if (S.org?.demo) sheet.prepend(h('div.stamp-demo', 'ОБРАЗЕЦ'));
+    await loadPics(); put(sheet, await FORMS[name](x));
+    if (SEALED.includes(name) && $('.p-seal', sheet)) { const inp = h('input', { type: 'checkbox', role: 'switch', checked: local.get('seal', true), onchange: () => { local.set('seal', inp.checked); sheet.classList.toggle('bare', !inp.checked); } }); top.append(h('label.fld.check', h('span.sw', inp, h('i')), h('span', 'С подписью и печатью'))); sheet.classList.toggle('bare', !inp.checked); }
+    if (S.org?.demo) sheet.prepend(h('div.stamp-demo', 'ОБРАЗЕЦ'));
   } catch (e) { put(sheet, h('p', e.message)); oops(e); }
   await done; pg && pg.remove();
 }
