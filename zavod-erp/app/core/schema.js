@@ -1,12 +1,14 @@
 // Описание всех справочников и документов завода — аналог «Конфигуратора» 1С.
 // По этому описанию сами строятся списки, карточки, проверки и поиск.
 // Чтобы добавить поле, достаточно дописать его сюда (или без кода: Настройки → Свои поля).
+import { fmonth } from './util.js';
+import { SCHED, TAXES } from './pay.js';
 
 const f = t => (label, o) => ({ t, label, ...o });
 const s = f('s'), tx = f('tx'), n = f('n'), m = f('m'), i = f('i'), p = f('p'), d = f('d'), dt = f('dt'), tm = f('tm'), b = f('b'), ph = f('ph');
 const e = (label, opts, o) => ({ t: 'e', label, opts, ...o });
 const r = (label, ref, o) => ({ t: 'r', label, ref, ...o });
-const ro = { ro: 1 };
+const ro = { ro: 1 }, hid = { ro: 1, hide: 1 };
 
 export const UNITS = ['м³', 'шт', 'т', 'кг', 'меш.', 'м²', 'м', 'л', 'рейс', 'усл.', 'кВт·ч'];
 export const SOURCES = [['call', 'Звонок'], ['wa', 'WhatsApp'], ['insta', 'Instagram'], ['site', 'Сайт'], ['gis', '2ГИС'], ['kaspi', 'Kaspi'], ['ref', 'Рекомендация'], ['repeat', 'Постоянный клиент'], ['visit', 'Приехал на завод'], ['other', 'Другое']];
@@ -34,7 +36,7 @@ export const ACC = {
   2420: { name: 'Износ основных средств', side: 'p', dims: ['asset'] },
   3010: { name: 'Кредиты и займы', side: 'p', dims: ['partner'] },
   3130: { name: 'НДС к уплате', side: 'p', dims: [] },
-  3190: { name: 'Налоги и отчисления с зарплаты', side: 'p', dims: [] },
+  3190: { name: 'Налоги и отчисления с зарплаты', side: 'p', dims: ['tax'] },
   3110: { name: 'Прочие налоги', side: 'p', dims: ['article'] },
   3310: { name: 'Расчёты с поставщиками', side: 'ap', dims: ['partner', 'contract'] },
   3350: { name: 'Зарплата к выплате', side: 'p', dims: ['employee'] },
@@ -152,9 +154,12 @@ export const KINDS = {
   },
   employee: {
     type: 'cat', one: 'Сотрудник', many: 'Сотрудники', icon: 'person',
-    fields: { name: s('ФИО', { req: 1, span: 2 }), post: s('Должность'), dept: e('Подразделение', DEPTS, { def: 'prod' }), phone: ph('Телефон'), iin: s('ИИН', { mask: 'salary' }), pay: e('Оплата', [['month', 'Оклад'], ['day', 'За смену'], ['piece', 'Сдельно, за м³']], { def: 'month', mask: 'salary' }), rate: m('Ставка', { mask: 'salary' }), hired: d('Принят'), fired: d('Уволен'), note: tx('Заметки', { span: 2 }) },
+    fields: { name: s('ФИО', { req: 1, span: 2 }), post: s('Должность'), dept: e('Подразделение', DEPTS, { def: 'prod' }), phone: ph('Телефон'), iin: s('ИИН', { mask: 'salary' }), pay: e('Оплата', [['month', 'Оклад'], ['day', 'За смену'], ['hour', 'За час'], ['piece', 'Сдельно, за м³']], { def: 'month', mask: 'salary' }), rate: m('Ставка', { mask: 'salary' }), hired: d('Принят'), fired: d('Уволен'), note: tx('Заметки', { span: 2 }),
+      sched: e('График', SCHED.map(([v, l]) => [v, l]), { def: '5' }), hours: n('Часов в смене', { hint: 'Пусто — обычная смена этого графика' }), anchor: d('Первая смена', { hint: 'Любой день, с которого начинался рабочий цикл', show: o => ['22', '13'].includes(o.sched) }),
+      cat: e('Льготы', [['std', 'Обычные правила'], ['pens', 'Пенсионер по возрасту'], ['inv12', 'Инвалидность I–II группы'], ['inv3', 'Инвалидность III группы']], { def: 'std', mask: 'salary' }), born: d('Дата рождения', { mask: 'salary', hint: 'Берётся из ИИН. Нужна для пенсионных взносов завода: они только за родившихся с 1975 года' }), ded: b('Есть заявление на вычет 30 МРП', { def: true, mask: 'salary' }), dedx: n('Социальный вычет, МРП в год', { mask: 'salary', hint: 'Пусто — по закону: 5 000 для I–II группы, 882 для III группы', show: o => o.cat && o.cat !== 'std' }), iik: s('Счёт для зарплаты (IBAN)', { mask: 'salary', span: 2 }),
+    },
     vcols: { due: m('К выплате', { mask: 'salary' }) },
-    form: [['name', 'post', 'dept', 'phone', 'pay', 'rate', 'iin', 'hired', 'fired', 'note']], list: ['name', 'post', 'dept', 'phone', 'rate', '@due'], filters: ['dept'], base: ['payout'],
+    form: [['name', 'post', 'dept', 'phone', 'pay', 'rate', 'hired', 'fired', 'note'], { t: 'График работы', f: ['sched', 'hours', 'anchor'] }, { t: 'Налоги и выплата', f: ['iin', 'born', 'cat', 'dedx', 'iik', 'ded'] }], list: ['name', 'post', 'dept', 'phone', 'sched', 'rate', '@due'], filters: ['dept', 'sched'], base: ['payout'],
   },
   account: {
     type: 'cat', one: 'Счёт или касса', many: 'Банковские счета и кассы', icon: 'bank',
@@ -198,6 +203,10 @@ export const KINDS = {
       tax: p('Налоги и отчисления сверх зарплаты, %', { hint: 'Управленческая ставка — уточните у бухгалтера' }), planM3: n('План продаж в месяц, м³'), planOut: n('План выпуска в месяц, м³'),
       lock: d('Запрет изменений до даты', { hint: 'Документы раньше этой даты никто, кроме администратора, не изменит' }), neg: b('Разрешить уход склада в минус'),
       cert: s('Сертификат (номер)'), certTill: d('Сертификат действует до'), gost: s('Стандарт', { def: 'ГОСТ 31360-2007' }), quoteNote: tx('Текст в конце КП', { span: 2 }), extra: { t: 'j', label: 'Свои поля', ro: 1 }, demo: b('Демо-данные', { ro: 1, hideEmpty: 1 }),
+    },
+    tables: {
+      pay: { label: 'Налоги с зарплаты по годам', about: 'В программе уже есть 2026 и 2027 год. Когда государство поменяет МРП, минимальную зарплату или ставку, добавьте строку с новым годом и впишите только то, что изменилось.', cols: { year: i('Год', { req: 1, w: 84 }), mrp: m('МРП, ₸', { w: 100 }), mzp: m('Мин. зарплата, ₸', { w: 120 }), opv: p('ОПВ, %'), vosms: p('ВОСМС, %'), ipn: p('ИПН, %'), opvr: p('ОПВР, %'), so: p('СО, %'), oosms: p('ООСМС, %'), sn: p('Соцналог, %') } },
+      offs: { label: 'Переносы выходных и свои нерабочие дни', about: 'Праздники Казахстана программа знает сама. Сюда — только отличия: официальный перенос выходного или остановка завода.', cols: { date: d('День', { req: 1 }), work: b('Рабочий день'), text: s('Почему', { w: 240 }) } },
     },
     form: [{ t: 'Реквизиты', f: ['name', 'short', 'bin', 'address', 'phone', 'email', 'site', 'boss', 'chief', 'store', 'acc', 'kbe', 'vat'] }, { t: 'Производство', f: ['mas', 'loads', 'workdays', 'planOut', 'fg', 'raw', 'cert', 'certTill', 'gost'] }, { t: 'Продажи и доставка', f: ['disc', 'quoteDays', 'planM3', 'pal', 'palPrice', 'm3Price', 'kmPrice', 'minTruck', 'quoteNote'] }, { t: 'Учёт', f: ['lock', 'neg', 'tax'] }],
     list: ['name'], filters: [], base: [],
@@ -398,8 +407,9 @@ export const KINDS = {
   payout: {
     type: 'doc', posts: 1, one: 'Платёж', many: 'Платежи и заявки на оплату', prefix: 'ДР', icon: 'moneyout', stateField: 'state', postState: 'paid', unpostState: 'ok',
     about: 'Сотрудник создаёт заявку, директор согласует, бухгалтер оплачивает.',
-    fields: { date: d('Дата', { req: 1, def: 'today' }), due: d('Оплатить до'), state: e('Состояние', [['req', 'Ждёт согласования', 'warn'], ['ok', 'Согласован', 'info'], ['paid', 'Оплачен', 'ok'], ['no', 'Отклонён', 'bad']], { def: 'req', ro: 1 }), sum: m('Сумма', { req: 1 }), account: r('Откуда платим', 'account', { def: 'acc' }), partner: r('Кому', 'partner', { span: 2 }), article: r('Статья', 'article', { req: 1, def: 'payout', filter: { dir: ['out', 'any'] } }), contract: r('Договор', 'contract', { dep: 'partner' }), employee: r('Сотруднику', 'employee'), doc: s('№ платёжки'), who: r('Кто просит', 'user', { def: 'me' }), purpose: tx('За что', { span: 2 }) },
-    form: [['partner', 'employee', 'article', 'sum', 'due', 'date', 'account', 'contract', 'doc', 'who', 'purpose']], list: ['no', 'date', 'partner', 'employee', 'sum', 'article', 'due', 'state'], filters: ['state', 'account', 'article', 'partner'], sums: ['sum'], base: ['payout'], prints: ['payoutdoc'],
+    fields: { date: d('Дата', { req: 1, def: 'today' }), due: d('Оплатить до'), state: e('Состояние', [['req', 'Ждёт согласования', 'warn'], ['ok', 'Согласован', 'info'], ['paid', 'Оплачен', 'ok'], ['no', 'Отклонён', 'bad']], { def: 'req', ro: 1 }), sum: m('Сумма', { req: 1 }), account: r('Откуда платим', 'account', { def: 'acc' }), partner: r('Кому', 'partner', { span: 2 }), article: r('Статья', 'article', { req: 1, def: 'payout', filter: { dir: ['out', 'any'] } }), contract: r('Договор', 'contract', { dep: 'partner' }), employee: r('Сотруднику', 'employee'), tax: e('Какой налог', [...TAXES.map(x => [x[0], x[1]]), ['hold', 'Прочие удержания']], { show: o => o.acc === '3190' }), salary: r('По ведомости', 'salary', { ro: 1, hideEmpty: 1 }), acc: s('Счёт учёта', ro), doc: s('№ платёжки'), who: r('Кто просит', 'user', { def: 'me' }), purpose: tx('За что', { span: 2 }) },
+    tables: { staff: { label: 'Кому выплачиваем', show: o => o.acc === '3350' && !o.employee, fills: [['due', 'Все, кому должны']], cols: { employee: r('Сотрудник', 'employee', { req: 1, w: 260 }), sum: m('Сумма', { req: 1, tot: 1 }) } } },
+    form: [['partner', 'employee', 'article', 'tax', 'sum', 'due', 'date', 'account', 'contract', 'doc', 'who', 'salary', 'purpose']], list: ['no', 'date', 'partner', 'employee', 'sum', 'article', 'due', 'state'], filters: ['state', 'account', 'article', 'partner'], sums: ['sum'], base: ['payout'], prints: ['payoutdoc', 'paysheet'],
   },
   cashmove: {
     type: 'doc', posts: 1, one: 'Перевод между счетами', many: 'Переводы между счетами', prefix: 'ПД', icon: 'swap',
@@ -418,9 +428,24 @@ export const KINDS = {
   },
   salary: {
     type: 'doc', posts: 1, one: 'Начисление зарплаты', many: 'Начисление зарплаты', prefix: 'ЗН', icon: 'person', secret: 'salary',
-    fields: { date: d('За месяц (последний день)', { req: 1, def: 'today' }), work: i('Рабочих дней в месяце', { def: 22 }), m3: n('Выпуск за месяц, м³', { hint: 'Для сдельной оплаты' }), tax: p('Налоги и отчисления сверху, %', { def: 'tax' }), taxSum: m('Налоги сверху', ro), total: m('Начислено', ro), hold: m('Удержано', ro), pay: m('К выплате', ro), note: tx('Комментарий', { span: 2 }) },
-    tables: { lines: { label: 'Сотрудники', req: 1, fills: [['staff', 'Заполнить по ставкам']], cols: { employee: r('Сотрудник', 'employee', { req: 1, w: 220 }), days: n('Отработано дней'), base: m('Начислено', { tot: 1 }), bonus: m('Премия', { tot: 1 }), hold: m('Удержано', { tot: 1 }), sum: m('К выплате', { ro: 1, tot: 1 }) } } },
-    form: [['date', 'work', 'm3', 'tax', 'note']], totals: ['total', 'hold', 'pay', 'taxSum'], list: ['no', 'date', 'total', 'hold', 'pay', 'note'], filters: [], sums: ['total', 'hold', 'pay'], base: [], prints: ['payroll'],
+    about: 'Раз в месяц: оклады, смены и сделка по табелю, отпускные, больничные, налоги по закону и суммы на руки.',
+    fields: {
+      date: d('За месяц (последний день)', { req: 1, def: 'month' }), mode: e('Налоги считать', [['law', 'По закону РК'], ['flat', 'Одной ставкой сверху']], { req: 1, def: 'law' }), work: i('Рабочих дней в месяце', { def: 22 }), m3: n('Выпуск за месяц, м³', { hint: 'Для сдельной оплаты' }), tax: p('Налоги и отчисления сверху, %', { def: 'tax', show: o => o.mode === 'flat' }),
+      total: m('Начислено', ro), held: m('Налоги из зарплаты', ro), hold: m('Прочие удержания', ro), taxSum: m('Налоги и взносы завода сверху', ro), cost: m('Всего обошлось заводу', ro), pay: m('На руки', ro), note: tx('Комментарий', { span: 2 }),
+    },
+    tables: { lines: { label: 'Сотрудники', req: 1, fills: [['staff', 'Заполнить по табелю и ставкам']], cols: {
+      employee: r('Сотрудник', 'employee', { req: 1, w: 200 }), days: n('Дней', { w: 64 }), base: m('Начислено', { tot: 1, w: 104 }), bonus: m('Премия', { tot: 1, w: 92 }), vac: m('Отпускные', { tot: 1, w: 92 }), sick: m('Больничный', { tot: 1, w: 92 }), gross: m('Всего', { ro: 1, tot: 1 }),
+      ...Object.fromEntries(TAXES.filter(x => x[3]).map(x => [x[0], m(x[1], { tot: 1, w: 86, show: o => o.mode !== 'flat' })])), hold: m('Удержать ещё', { tot: 1, w: 92 }), sum: m('На руки', { ro: 1, tot: 1 }),
+      own: b('Налоги вписаны вручную', hid), ...Object.fromEntries(TAXES.filter(x => !x[3]).map(x => [x[0], m(x[1], hid)])), inc: m('Облагаемый доход', hid), soc: m('Социальный вычет', hid), ded: m('Вычет 30 МРП', hid), yt: m('Облагаемый доход с начала года', hid), ys: m('Социальный вычет с начала года', hid), yd: m('Вычет с начала года', hid),
+    } } },
+    form: [['date', 'mode', 'work', 'm3', 'tax', 'note']], totals: ['total', 'held', 'hold', 'taxSum', 'cost', 'pay'], list: ['no', 'date', 'total', 'held', 'pay', 'taxSum', 'cost', 'note'], filters: [], sums: ['total', 'held', 'pay', 'taxSum', 'cost'], base: ['payout'], prints: ['payroll', 'payslip'],
+  },
+  tabel: {
+    type: 'doc', locks: 1, one: 'Табель', many: 'Табель рабочего времени', prefix: 'ТБ', icon: 'calendar', title: o => `Табель за ${fmonth(o.date) || 'месяц'}` + (o.dept ? ', ' + DEPTS.find(x => x[0] === o.dept)?.[1].toLowerCase() : ''),
+    about: 'Кто сколько отработал. По табелю считаются зарплата за смены и сделку, отпускные и больничные.',
+    fields: { date: d('За месяц (последний день)', { req: 1, def: 'monthEnd' }), dept: e('Подразделение', DEPTS), done: b('Заполнен, можно считать зарплату'), people: i('Человек', ro), days: n('Отработано смен', ro), hours: n('Отработано часов', ro), note: tx('Комментарий', { span: 2 }) },
+    tables: { lines: { label: 'Отметки по дням', req: 1, ui: 'tabel', fills: [['sched', 'Заполнить по графику']], cols: { employee: r('Сотрудник', 'employee', { req: 1, w: 200 }), m: s('Отметки'), days: n('Смен', { ro: 1, tot: 1 }), hours: n('Часов', { ro: 1, tot: 1 }), vac: i('Отпуск', { ro: 1, tot: 1 }), sick: i('Больничный', { ro: 1, tot: 1 }), miss: i('Не был', { ro: 1, tot: 1 }) } } },
+    form: [['date', 'dept', 'note', 'done']], totals: ['people', 'hours', 'days'], list: ['date', 'dept', 'people', 'days', 'hours', 'done', 'note'], filters: ['dept'], base: [], prints: ['tabel'],
   },
 };
 

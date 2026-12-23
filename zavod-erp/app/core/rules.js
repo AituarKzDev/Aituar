@@ -1,7 +1,8 @@
 // Пересчёт документов: суммы, поддоны, НДС, нормы сырья. Одни и те же правила
 // работают в форме (сразу при вводе) и на сервере (окончательно при записи).
-import { r2, r3, rnd, sum, today, addHours } from './util.js';
+import { r2, r3, rnd, sum, today, addHours, addMonths, monthOf, monthEnd, monthDays } from './util.js';
 import { KINDS } from './schema.js';
+import { payRates, payTax, HELD, OVER, parseMarks, tally, planOf, bornOf } from './pay.js';
 
 /** Ставка НДС на дату: 16 % с 1 января 2026 года, до этого 12 %. */
 export const vatOn = (org, date) => org?.vat === false ? 0 : (date || today()) >= '2026-01-01' ? 16 : 12;
@@ -131,10 +132,26 @@ const CALC = {
   },
   meter(o) { for (const x of o.lines || []) if (x.now != null && x.prev != null) x.used = r3(x.now - x.prev); },
   payin(o) { for (const x of o.lines || []) x.sum = r2(x.sum); },
-  salary(o) {
-    for (const x of o.lines || []) x.sum = r2((x.base || 0) + (x.bonus || 0) - (x.hold || 0));
-    const L = o.lines || [];
-    o.total = r2(sum(L, x => (x.base || 0) + (x.bonus || 0))); o.hold = r2(sum(L, x => x.hold)); o.pay = r2(o.total - o.hold); o.taxSum = r2(o.total * (o.tax || 0) / 100);
+  employee(o) { if (!o.born && o.iin) o.born = bornOf(o.iin); },
+  payout(o, ctx) {
+    o.acc = ctx.get('article', o.article)?.acc || null; if (o.acc !== '3190') o.tax = null; if (o.acc !== '3350' || o.employee) o.staff = [];
+    if (o.staff?.some(x => x.sum)) o.sum = r2(sum(o.staff, x => x.sum));
+  },
+  salary(o, ctx) {
+    const L = o.lines || [], law = o.mode !== 'flat', R = law && payRates(ctx.org, o.date);
+    for (const x of L) {
+      x.gross = r2((x.base || 0) + (x.bonus || 0) + (x.vac || 0) + (x.sick || 0));
+      const t = law ? payTax(x.gross, ctx.get('employee', x.employee) || {}, R, x) : {}; if (!law) x.own = false;
+      if (!x.own) for (const k of HELD) x[k] = t[k] ?? null; for (const k of [...OVER, 'inc', 'soc', 'ded']) x[k] = t[k] ?? null;
+      x.sum = r2(x.gross - sum(HELD, k => x[k]) - (x.hold || 0));
+    }
+    o.total = r2(sum(L, x => x.gross)); o.held = r2(sum(L, x => sum(HELD, k => x[k]))); o.hold = r2(sum(L, x => x.hold)); o.pay = r2(o.total - o.held - o.hold);
+    o.taxSum = law ? r2(sum(L, x => sum(OVER, k => x[k]))) : r2(o.total * (o.tax || 0) / 100); o.cost = r2(o.total + o.taxSum);
+  },
+  tabel(o, ctx) {
+    const m = monthOf(o.date || today()), n = monthDays(m), L = o.lines || [];
+    for (const x of L) { const marks = parseMarks(x.m, n); x.m = marks.join(','); Object.assign(x, tally(marks, planOf(ctx.get('employee', x.employee), m, ctx.org))); }
+    o.people = L.filter(x => x.employee).length; o.days = sum(L, x => x.days); o.hours = r2(sum(L, x => x.hours));
   },
 };
 export function calc(kind, o, ctx) { CALC[kind]?.(o, ctx); return o; }
@@ -154,6 +171,8 @@ export function cellChange(kind, table, row, name, o, ctx) {
     if (name === 'qty' || name === 'price') row.sum = r2((row.qty || 0) * (row.price || 0));
     if (name === 'sum' && row.qty) row.price = r2((row.sum || 0) / row.qty);
   }
+  // налог вписали руками — программа его больше не пересчитывает; стёрли — считает снова
+  if (kind === 'salary' && table === 'lines' && HELD.includes(name)) row.own = row[name] != null;
   if (kind === 'output' && table === 'lines') {
     if (name === 'pal' && it?.n) row.q1 = r3((row.pal || 0) * it.n);
     if (name === 'q1') row.pal = palletsFor(it, row.q1 || 0);
@@ -167,6 +186,8 @@ export function defaults(kind, ctx, user) {
     let v = F.def;
     if (v === undefined) continue;
     if (F.t === 'd' && v === 'today') v = today();
+    else if (F.t === 'd' && v === 'monthEnd') v = monthEnd(today());
+    else if (F.t === 'd' && v === 'month') { const t = today(); v = monthEnd(Number(t.slice(8)) < 20 ? addMonths(monthOf(t), -1) : t); }
     else if (F.t === 'd' && /^\+\d+$/.test(v)) { const d = new Date(); const t = today().split('-').map(Number); d.setFullYear(t[0], t[1] - 1, t[2] + Number(v)); v = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
     else if (v === 'me') v = user?.id || null;
     else if (v === 'vat') v = vatOn(org, o.date);

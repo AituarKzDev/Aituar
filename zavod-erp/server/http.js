@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib';
 import { createHash, randomInt } from 'node:crypto';
 import { Engine } from '../app/core/engine.js';
 import { Service } from '../app/core/service.js';
-import { can, isBoss } from '../app/core/rights.js';
+import { can, closed, isBoss } from '../app/core/rights.js';
 import { seedBase } from '../app/core/seed.js';
 import { seedDemo, DEMO_USERS } from '../app/core/demo.js';
 import { FILE_MAX, parent } from '../app/core/talk.js';
@@ -124,7 +124,7 @@ export function createApp({ store, root, dataDir, tls, backupDir }) {
   const SHOW = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf']);
   function sendFile(res, user, fid) {
     const no = (code, text) => { res.writeHead(code, { 'Content-Type': TYPES['.txt'] }); res.end(text); };
-    if (!user) return no(401, 'Войдите в программу'); const f = eng.get('file', fid), p = f && parent(f); if (!f || f._del) return no(404, 'Файл не найден'); if (!can(user, p.kind)) return no(403, 'Нет доступа');
+    if (!user) return no(401, 'Войдите в программу'); const f = eng.get('file', fid), p = f && parent(f); if (!f || f._del) return no(404, 'Файл не найден'); if (!can(user, p.kind) || closed(user, p.kind, eng.get(p.kind, p.id))) return no(403, 'Нет доступа');
     let size; try { size = statSync(join(store.files, f.id)).size; } catch { return no(404, 'Содержимое файла не найдено на диске'); }
     // на экран выводим только картинки и PDF, остальное — сохранить: чужая страница не должна открыться внутри программы
     const see = SHOW.has(f.mime); if (f.mime !== 'application/pdf') res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"); else res.removeHeader('Content-Security-Policy');

@@ -7,6 +7,7 @@ import { panelBlock, stateChip, val, pallets } from './blocks.js';
 import { mark } from './list.js';
 import { PRINTS, printForm, printsFor } from './print.js';
 import { talkPart } from './talk.js';
+import { tabelGrid } from './tabel.js';
 import { joinDialog, canMerge } from './dupes.js';
 import { MERGE } from '../core/merge.js';
 import { KINDS, opt, titleOf, docTitle, LOST } from '../core/schema.js';
@@ -79,7 +80,8 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
 
   // ————— таблицы —————
   function table(t, X) {
-    const cols = Object.entries(X.cols).filter(([, F]) => sees(S.user, F.mask)), lock = ro || X.ro, tb = h('tbody'), foot = h('tfoot'), rows = [], ths = cols.map(([, F]) => h('th', { class: isNum(F) ? 'r' : '', style: F.w ? { minWidth: F.w + 'px' } : null }, F.label, F.req && !lock && h('b.req', '*')));
+    if (X.ui === 'tabel') return tabel(t, X);
+    const cols = Object.entries(X.cols).filter(([, F]) => !F.hide && sees(S.user, F.mask)), lock = ro || X.ro, tb = h('tbody'), foot = h('tfoot'), rows = [], ths = cols.map(([, F]) => h('th', { class: isNum(F) ? 'r' : '', style: F.w ? { minWidth: F.w + 'px' } : null }, F.label, F.req && !lock && h('b.req', '*')));
     const hasTot = cols.some(([, F]) => F.tot), err = h('small.err-text'), info = h('small.cnt');
     o[t] ||= [];
     const cell = (i, c, v) => { const row = o[t][i]; row[c] = v; touch(); cellChange(kind, t, row, c, o, ctx); recalc(); if (t === 'lines') lineRefill(); };
@@ -92,13 +94,15 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
       }), !lock && h('td.act', h('button.icon', { type: 'button', title: 'Удалить строку', 'aria-label': 'Удалить строку', tabindex: -1, onclick: () => { o[t].splice(i, 1); touch(); recalc(); lineRefill(); } }, icon('x'))));
       return { tr, cells };
     };
-    const add = (el, ...k) => { for (const x of k) if (x) el.append(x); };
+    const add = (el, ...k) => { for (const x of k) if (x) el.append(x); }, some = cols.some(([, F]) => F.show);
     const syncT = () => {
       const L = o[t] || []; while (rows.length > L.length) rows.pop().tr.remove(); while (rows.length < L.length) { const r = rowEl(rows.length); rows.push(r); tb.append(r.tr); }
-      L.forEach((x, i) => { for (const [c] of cols) rows[i].cells[c].set(x[c]); if (SELL.includes(kind) && rows[i].cells.qty?.note) { const it = ctx.get('item', x.item), full = isM3(it) && it.n && x.qty ? r3(palletsFor(it, x.qty) * it.n) : 0; put(rows[i].cells.qty.note, full > 0 && Math.abs(full - x.qty) > 0.0005 && h('button.link.tiny', { type: 'button', title: 'Округлить до целого числа поддонов', onclick: () => { cell(i, 'qty', full); } }, 'до поддона: ' + qty(full))); } });
+      L.forEach((x, i) => { for (const [c] of cols) rows[i].cells[c].set(x[c]); if (kind === 'salary') for (const c of ['opv', 'vosms', 'ipn']) { const td = rows[i].cells[c]?.td; if (td) { td.classList.toggle('own', !!x.own); td.title = x.own ? 'Вписано вручную. Сотрите сумму — программа посчитает сама.' : ''; } } if (SELL.includes(kind) && rows[i].cells.qty?.note) { const it = ctx.get('item', x.item), full = isM3(it) && it.n && x.qty ? r3(palletsFor(it, x.qty) * it.n) : 0; put(rows[i].cells.qty.note, full > 0 && Math.abs(full - x.qty) > 0.0005 && h('button.link.tiny', { type: 'button', title: 'Округлить до целого числа поддонов', onclick: () => { cell(i, 'qty', full); } }, 'до поддона: ' + qty(full))); } });
       if (hasTot) put(foot, L.length > 1 && h('tr', cols.map(([c, F], k) => { const v = F.tot === 1 ? sum(L, x => x[c]) : F.tot ? o[F.tot] : null; return h('td', { class: isNum(F) ? 'r' : '', data: { l: F.label } }, F.tot && v ? numText({ ...F, t: F.t }, v) : k === 0 ? 'Итого' : ''); }), !lock && h('td')));
       if (kind === 'price') cols.forEach(([c], k) => { if (/^p\d$/.test(c)) ths[k].textContent = c === 'p0' ? `до ${qty(o.m1) || '…'} м³` : `от ${qty(o['m' + c[1]]) || '…'} м³`; });
       info.textContent = L.length > 7 ? count(L.length, 'строка', 'строки', 'строк') : '';
+      if (some) cols.forEach(([c, F], k) => { if (!F.show) return; const off = !F.show(o); ths[k].hidden = off; for (const r of rows) r.cells[c].td.hidden = off; if (foot.firstChild) foot.firstChild.children[k].hidden = off; });
+      if (X.show) el.hidden = !X.show(o) || (lock && !L.length);
     };
     const more = () => { o[t].push({}); syncT(); }, first = i => { const c = cols.find(([, F]) => !F.ro); rows[i]?.cells[c[0]].ed?.focus(); };
     tb.addEventListener('keydown', e => {
@@ -119,9 +123,14 @@ export function mountForm(host, kind, pack, { tab, mini } = {}) {
       }
       touch(); recalc(); toast(miss.length ? `Вставлено строк: ${lines.length}. Не найдены в справочнике: ${[...new Set(miss)].slice(0, 5).join(', ')}` : `Вставлено строк: ${lines.length}`, miss.length ? 'warn' : 'ok', { ms: miss.length ? 9000 : 0 });
     }
-    if (!lock && !o[t].length && (X.req || (t === 'lines' && kind !== 'repair' && kind !== 'payin')) && isNew) o[t].push({});
-    const el = h('section.grp.tbl', h('header', h('h3', X.label), info, !lock && (X.fills || []).map(([w, l]) => btn(l, () => fill(w), { cls: 'small', ic: 'spark' }))), h('div.scroll', h('table.grid.edit', h('thead', h('tr', ths, !lock && h('th.act'))), tb, foot)), err, !lock && h('div.row', btn('Добавить строку', () => { more(); first(rows.length - 1); }, { ic: 'plus', cls: 'small ghost' })));
+    if (!lock && !o[t].length && !X.show && (X.req || (t === 'lines' && kind !== 'repair' && kind !== 'payin')) && isNew) o[t].push({});
+    const el = h('section.grp.tbl', h('header', h('h3', X.label), info, !lock && (X.fills || []).map(([w, l]) => btn(l, () => fill(w), { cls: 'small', ic: 'spark' }))), X.about && h('p.hint', X.about), h('div.scroll', h('table.grid.edit', h('thead', h('tr', ths, !lock && h('th.act'))), tb, foot)), err, !lock && h('div.row', btn('Добавить строку', () => { more(); first(rows.length - 1); }, { ic: 'plus', cls: 'small ghost' })));
     tbls.push({ t, sync: syncT, rows, err, el }); syncT(); return el;
+  }
+  /** Табель: вместо строк с полями — сетка по дням. */
+  function tabel(t, X) {
+    const lock = ro || X.ro, err = h('small.err-text'); o[t] ||= []; const g = tabelGrid({ doc: () => o, lock, onchange: () => { touch(); recalc(); } });
+    const el = h('section.grp.tbl', h('header', h('h3', X.label), h('small.cnt'), !lock && (X.fills || []).map(([w, l]) => btn(l, () => fill(w), { cls: 'small', ic: 'spark' }))), g.el, err); tbls.push({ t, sync: g.sync, rows: [], err, el }); return el;
   }
   async function fill(what) { try { const r = await call('fill', { kind, obj: o, what }); for (const k of Object.keys(r.obj)) o[k] = r.obj[k]; touch(); recalc(); toast('Заполнено'); } catch (e) { oops(e); } }
 

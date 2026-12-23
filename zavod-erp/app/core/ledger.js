@@ -4,6 +4,7 @@
 import { r2, r3, cmp, today, monthOf, monthStart, monthEnd, addMonths, monthDays, addDays } from './util.js';
 import { KINDS, ACC, itemAcc, DEPTS } from './schema.js';
 import { recipeOf, needFor } from './rules.js';
+import { HELD, OVER, taxName } from './pay.js';
 
 // Порядок внутри одного дня: сначала приход, потом расход.
 const RANK = { opening: 0, receipt: 10, return: 20, palret: 21, batch: 40, output: 50, repair: 55, transfer: 58, writeoff: 60, shipment: 70, inventory: 80 };
@@ -345,8 +346,9 @@ const POST = {
     if (left > 0) L.add(acc, '1210', left, { ...p, order: (o.lines || []).length ? null : o.order || null, contract: o.contract || eng.get('order', o.order)?.contract || null });
   },
   payout(o, L, eng) {
-    const ar = eng.get('article', o.article);
-    L.add(ar?.acc || '7210', moneyAcc(eng, o.account), o.sum, { account: o.account, article: o.article, partner: o.partner || null, contract: o.contract || null, order: null, employee: o.employee || null, asset: null, text: o.purpose });
+    const ar = eng.get('article', o.article), a = { account: o.account, article: o.article, partner: o.partner || null, contract: o.contract || null, order: null, employee: o.employee || null, asset: null, tax: o.tax || null, text: o.purpose };
+    if (ar?.acc === '3350' && o.staff?.length) for (const x of o.staff) L.add('3350', moneyAcc(eng, o.account), x.sum, { ...a, employee: x.employee });
+    else L.add(ar?.acc || '7210', moneyAcc(eng, o.account), o.sum, a);
   },
   cashmove(o, L, eng) { L.add(moneyAcc(eng, o.to), moneyAcc(eng, o.from), o.sum, { account: o.to }, { account: o.from }); },
   offset(o, L, eng) {
@@ -358,14 +360,16 @@ const POST = {
     else if (o.type === 'bad') L.add('7470', '1210', o.sum, { ...a, text: 'Безнадёжный долг' });
   },
   salary(o, L, eng) {
-    let taxLeft = r2(o.taxSum || 0); const all = (o.lines || []).reduce((s, x) => s + (x.base || 0) + (x.bonus || 0), 0);
+    const flat = o.mode === 'flat', gross = x => x.gross ?? r2((x.base || 0) + (x.bonus || 0)), all = (o.lines || []).reduce((s, x) => s + gross(x), 0), over = new Map(); let taxLeft = r2(o.taxSum || 0);
     (o.lines || []).forEach((x, i) => {
-      const em = eng.get('employee', x.employee), acc = deptAcc(em?.dept), v = r2((x.base || 0) + (x.bonus || 0)), a = { employee: x.employee, text: 'Зарплата' };
+      const em = eng.get('employee', x.employee), acc = deptAcc(em?.dept), v = gross(x), a = { employee: x.employee, text: 'Зарплата' };
       L.add(acc, '3350', v, a);
-      if (x.hold) L.add('3350', '3190', x.hold, { ...a, text: 'Удержания' });
-      const t = i === o.lines.length - 1 ? taxLeft : r2(all ? (o.taxSum || 0) * v / all : 0); taxLeft = r2(taxLeft - t);
-      L.add(acc, '3190', t, { ...a, text: 'Налоги с зарплаты' });
+      if (x.hold) L.add('3350', '3190', x.hold, { ...a, tax: flat ? null : 'hold', text: 'Удержания' });
+      if (flat) { const t = i === o.lines.length - 1 ? taxLeft : r2(all ? (o.taxSum || 0) * v / all : 0); taxLeft = r2(taxLeft - t); L.add(acc, '3190', t, { ...a, text: 'Налоги с зарплаты' }); return; }
+      for (const k of HELD) L.add('3350', '3190', x[k] || 0, { ...a, tax: k, text: taxName(k) });
+      for (const k of OVER) if (x[k]) over.set(acc + k, r2((over.get(acc + k) || 0) + x[k]));
     });
+    for (const [k, v] of over) L.add(k.slice(0, 4), '3190', v, { tax: k.slice(4), text: taxName(k.slice(4)) });
   },
 };
 

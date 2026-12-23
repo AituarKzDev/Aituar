@@ -29,6 +29,7 @@ export function actsFor(kind, o, user) {
       if (o.state === 'done' && (w || p)) add('deliv', 'Доставлена');
       if (o.state === 'cancel' && w) add('plan', 'Вернуть в план');
       break;
+    case 'salary': if (o.posted && can(user, 'payout', 'w')) { add('payroll', 'Выплатить зарплату', { main: 1 }); add('paytax', 'Платежи по налогам'); } break;
     case 'payout':
       if (o.state === 'req' && boss) { add('approve', 'Согласовать', { main: 1 }); add('reject', 'Отклонить', { ask: 'why' }); }
       if (o.state === 'no' && w) add('again', 'Подать снова');

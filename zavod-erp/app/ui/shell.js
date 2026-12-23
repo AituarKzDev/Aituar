@@ -16,7 +16,8 @@ const MENU = [
   ['Склад и отгрузка', 'truck', ['w-ship', 'l-shipment', 'r-stock', 'r-moves', 'l-return', 'l-palret', 'r-pallets', 'l-inventory', 'l-transfer', 'l-writeoff', 'l-vehicle', 'l-warehouse']],
   ['Производство', 'factory', ['w-plan', 'l-plan', 'l-batch', 'l-load', 'l-output', 'l-lab', 'l-downtime', 'l-repair', 'l-meter', 'r-output', 'r-materials', 'r-autoclaves', 'r-energy', 'r-cost', 'l-recipe', 'l-equipment']],
   ['Снабжение', 'cart', ['w-supply', 'l-purchase', 'l-receipt', 'r-suppliers']],
-  ['Деньги', 'moneyin', ['l-payin', 'l-payout', 'w-bank', 'l-cashmove', 'l-offset', 'r-cash', 'r-payplan', 'l-salary', 'l-employee', 'l-account', 'l-article']],
+  ['Деньги', 'moneyin', ['l-payin', 'l-payout', 'w-bank', 'l-cashmove', 'l-offset', 'r-cash', 'r-payplan', 'l-account', 'l-article']],
+  ['Зарплата и кадры', 'person', ['l-salary', 'l-tabel', 'r-payroll', 'l-employee']],
   ['Учёт и прибыль', 'scales', ['w-close', 'r-check', 'r-pnl', 'r-balance', 'r-vat', 'r-tb', 'r-entries', 'l-asset', 'l-opening']],
   ['Настройки', 'gear', ['d-org-main', 'l-user', 'l-item', 's-import', 's-dupes', 's-fields', 's-log', 's-backup', 's-help']],
 ];

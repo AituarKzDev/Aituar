@@ -1,5 +1,5 @@
 // Кирпичики отчётов: параметры, показатели, таблицы, графики, периоды.
-import { r2, r3, sum, today, addDays, diffDays, monthOf, monthStart, monthEnd, quarterStart, addMonths, weekStart, fday, fmonthSh } from './util.js';
+import { r2, r3, sum, cmp, today, addDays, diffDays, monthOf, monthStart, monthEnd, quarterStart, addMonths, weekStart, fday, fmonthSh } from './util.js';
 
 export const P = {
   period: (def = 'month') => ({ name: 'period', t: 'period', def }),
@@ -53,3 +53,13 @@ export function headOf(e, id) { let p = e.get('partner', id); for (let n = 0; n 
 export const groupOf = (e, id) => { const h = headOf(e, id); return new Set([h, id, ...e.list('partner', p => p.head && headOf(e, p.id) === h).map(p => p.id)]); };
 /** Менеджер продажи: из заказа, а если заказа нет — из карточки клиента. */
 export const mgrOf = (e, o) => e.get('order', o.order)?.manager || e.get('partner', o.partner)?.manager || null;
+/** Начисленный и не уплаченный налог по периодам. Платежи закрывают старые периоды первыми; input — счёт, который его уменьшает; only — отбор по виду налога. */
+export function taxDue(e, tax, input, per, planned = 0, only = null) {
+  const m = new Map(), put = (d, v) => m.set(per(d), (m.get(per(d)) || 0) + v), r = []; let paid = planned, carry = 0;
+  for (const x of e.ledger.entries) {
+    if (x.cr === tax && (!only || only(x.b))) put(x.date, x.v); if (x.dr === tax && (!only || only(x.a))) { if (x.cr === '1030' || x.cr === '1010') paid += x.v; else put(x.date, -x.v); }
+    if (input && x.dr === input) put(x.date, -x.v); if (input && x.cr === input) put(x.date, x.v);
+  }
+  for (const [k, v] of [...m].sort((a, b) => cmp(a[0], b[0]))) { let d = v + carry; carry = 0; if (d < 0) { carry = d; continue; } const z = Math.min(d, paid); paid -= z; d = r2(d - z); if (d >= 1) r.push({ k, left: d }); }
+  return r;
+}

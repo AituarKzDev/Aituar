@@ -5,6 +5,7 @@ import { KINDS, DOCS, LOOKUPS, titleOf, docTitle, optLabel, itemAcc } from './sc
 import { calc, defaults, vatOn, listPrice } from './rules.js';
 import { Ledger, settle, owes } from './ledger.js';
 import { isBoss } from './rights.js';
+import { yearBefore } from './pay.js';
 
 const INDEXED = new Set([...DOCS, 'partner', 'contract', 'employee', 'equipment', 'vehicle']);
 const SYS = ['id', 'rev', '_at', '_by', '_upd', '_updBy', '_del', 'posted'];
@@ -73,7 +74,8 @@ export class Engine {
   }
   /** Загрузка готовых объектов из базы. */
   load(rows, over) {
-    for (const { kind, obj } of rows) if (this.data[kind]) this._put(kind, obj, over ? undefined : null);
+    // ведомости прошлых версий считались одной ставкой — так и остаются
+    for (const { kind, obj } of rows) if (this.data[kind]) this._put(kind, kind === 'salary' && !obj.mode ? { ...obj, mode: 'flat' } : obj, over ? undefined : null);
     this.ledger.touch('0000-00-00');
   }
   nextNo(kind) { const n = (this.seq[kind] || 0) + 1; this.seq[kind] = n; return `${KINDS[kind].prefix}-${String(n).padStart(5, '0')}`; }
@@ -110,7 +112,7 @@ export class Engine {
       if (k === 'no') { o.no = trusted && raw.no ? String(raw.no) : (K.type === 'doc' ? prev?.no : raw.no != null ? String(raw.no).trim().slice(0, 60) : null) ?? null; continue; }
       let v = raw[k];
       if (F.ro && !trusted) v = prev ? prev[k] : (F.t === 'r' ? raw[k] : def[k]) ?? null;
-      else if (v === undefined) v = prev ? prev[k] : def[k];
+      else if (v === undefined) v = prev && prev[k] !== undefined ? prev[k] : def[k];
       o[k] = this._val(F, v, k, bad, trusted);
     }
     for (const x of this.extra(kind)) o[x.key] = this._val(x, raw[x.key] === undefined ? prev?.[x.key] : raw[x.key], x.key, bad, trusted);
@@ -322,6 +324,7 @@ export class Engine {
       if (p) x.cost = p.cost;
       else if (x.cost == null) { if (!this.bulk) this.ledger.ensure(); const c = this.ledger.normCost(x.item); x.cost = r2(kind === 'batch' ? c.mat : c.total); }
     }
+    if (kind === 'salary' && o.mode !== 'flat') { for (const x of o.lines) Object.assign(x, yearBefore(this, o, x.employee)); calc(kind, o, this); }
     if (kind === 'inventory' && !this.bulk) { const at = this.stockAt(o.date, o.wh, { kind, id: o.id }); for (const x of o.lines) { x.book = r3(at.get(x.item) || 0); x.diff = x.fact == null ? null : r3(x.fact - x.book); } }
   }
   /** Остатки склада на конец дня: Map(товар → кол-во). */
@@ -340,8 +343,8 @@ export class Engine {
   // ————— проверки смысла —————
   _lock(kind, prev, o, opts) {
     const lock = this.org?.lock;
-    if (!lock || !KINDS[kind].posts || opts.user?.role === 'admin' || opts.trusted) return;
-    if ((prev?.posted && prev.date < lock) || (o?.posted && o.date < lock)) fail(`Период до ${fdate(lock)} закрыт. Изменить может только администратор.`, { code: 'lock' });
+    if (!lock || !(KINDS[kind].posts || KINDS[kind].locks) || opts.user?.role === 'admin' || opts.trusted) return; const on = x => x && (x.posted || KINDS[kind].locks) && x.date < lock;
+    if (on(prev) || on(o)) fail(`Период до ${fdate(lock)} закрыт. Изменить может только администратор.`, { code: 'lock' });
   }
   _lastAdmin(id, o) {
     if (o && o.role === 'admin' && !o.off) return;
@@ -492,6 +495,7 @@ const CHECK = {
     const a = eng.get('article', o.article)?.acc;
     if (a === '3310' && !o.partner) fail('Укажите поставщика', { code: 'fields', fields: { partner: 'Кому?' } });
     if (o.posted && !o.account) fail('Укажите, с какого счёта платим', { code: 'fields', fields: { account: 'Счёт' } });
+    if (a === '3350' && !o.employee && !o.staff.length && o.posted) fail('Укажите сотрудника или заполните таблицу «Кому выплачиваем»', { code: 'fields', fields: { employee: 'Кому?' } });
   },
   offset(o) {
     if (!(o.sum > 0)) fail('Укажите сумму');
@@ -505,6 +509,15 @@ const CHECK = {
     const cap = eng.get('equipment', o.eq)?.mas; if (cap && o.mas > cap) fail(`В автоклав входит ${cap} массивов, а указано ${o.mas}`);
   },
   plan(o, prev, eng) { const same = eng.list('plan', x => x.id !== o.id && x.date === o.date)[0]; if (same) fail(`План на ${fdate(o.date)} уже есть — откройте его и дополните`); },
+  salary(o, prev, eng) {
+    const m = monthOf(o.date), seen = new Set(), twice = o.lines.find(x => seen.has(x.employee) || !seen.add(x.employee)); if (twice) fail(`${eng.name('employee', twice.employee)} в ведомости указан дважды`);
+    if (o.posted) for (const d of eng.list('salary', x => x.posted && x.id !== o.id && monthOf(x.date) === m)) { const hit = d.lines.find(x => seen.has(x.employee)); if (hit) fail(`${eng.name('employee', hit.employee)}: зарплата за этот месяц уже начислена в документе ${d.no}. Налоги считаются с суммы за весь месяц — дополните тот документ.`); }
+    for (const x of o.lines) if (x.sum < 0) fail(`${eng.name('employee', x.employee)}: удержали больше, чем начислили`);
+  },
+  tabel(o, prev, eng) {
+    const m = monthOf(o.date), seen = new Set(), twice = o.lines.find(x => seen.has(x.employee) || !seen.add(x.employee)); if (twice) fail(`${eng.name('employee', twice.employee)} в табеле указан дважды`);
+    for (const d of eng.list('tabel', x => x.id !== o.id && monthOf(x.date) === m)) { const hit = d.lines.find(x => seen.has(x.employee)); if (hit) fail(`${eng.name('employee', hit.employee)} уже есть в другом табеле за этот месяц: ${d.no}`); }
+  },
   opening(o, prev, eng) { if (!Object.keys(KINDS.opening.tables).some(t => o[t].length)) fail('Все таблицы пустые'); },
   batch(o) { if (o.date > today()) fail('Нельзя списать сырьё будущим числом'); },
   output(o) { if (o.date > today()) fail('Нельзя выпустить продукцию будущим числом'); for (const x of o.lines) if (!(x.q1 || x.q2 || x.bad)) fail('Укажите объём выпуска'); },

@@ -124,7 +124,7 @@ test('месяц закрывается: износ, зарплата, откл�
   const close = eng.ledger.entriesOf('close', '2026-09'); assert.ok(close.some(x => x.cr === '2420' && x.v === 1000000)); assert.ok(close.some(x => x.dr === '7011'));
   const prod = eng.ledger.entries.filter(x => x.date <= '2026-09-30').reduce((s, x) => s + (x.dr === '8110' ? x.v : 0) - (x.cr === '8110' ? x.v : 0), 0);
   assert.equal(r2(prod), 0, 'все затраты сентября разнесены');
-  const pay = call('make', { kind: 'payout', base: { kind: 'employee', id: e.id } }).obj; assert.equal(pay.sum, 400000); assert.equal(eng.get('article', pay.article).acc, '3350');
+  const pay = call('make', { kind: 'payout', base: { kind: 'employee', id: e.id } }).obj; assert.equal(pay.sum, 329775, 'на руки: 400 000 − ОПВ 40 000 − ВОСМС 8 000 − ИПН 22 225'); assert.equal(eng.get('article', pay.article).acc, '3350');
   setToday(T);
 });
 

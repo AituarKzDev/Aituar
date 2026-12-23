@@ -1,9 +1,10 @@
 // Единая точка входа: всё, что умеет программа, с проверкой прав.
 // Сервер вызывает эти функции по сети, демо — прямо в браузере.
-import { today, nowISO, addDays, r2, r3, fail, clone, cmp, norm, digits, fdate, fdt, money, qty, fmt, sum, phoneKey, monthEnd, uid } from './util.js';
+import { today, nowISO, addDays, r2, r3, fail, clone, cmp, norm, digits, fdate, fdt, money, qty, fmt, sum, phoneKey, monthEnd, monthOf, monthDays, fmonth, cap, uid } from './util.js';
 import { KINDS, DOCS, CATS, LOOKUPS, ACC, titleOf, docTitle, optLabel, itemAcc } from './schema.js';
 import { calc, defaults, vatOn, listPrice, needFor, isM3, palletsFor } from './rules.js';
-import { can, sees, canReport, isBoss, ROLES } from './rights.js';
+import { can, sees, closed, canReport, isBoss, ROLES } from './rights.js';
+import { TAXES, taxName, taxTill, payRates, yearBefore, staffPay, staffDue, fillTabel, avgDay, normOf, workDays, parseMarks } from './pay.js';
 import { actsFor } from './acts.js';
 import { REPORTS } from './reports.js';
 import { Work } from './work.js';
@@ -22,7 +23,8 @@ export class Service {
     if (!has(API, method)) fail('Неизвестная команда');
     const f = API[method];
     if (!user) fail('Войдите в программу', { code: 'auth' });
-    return f.call(this, params || {}, user);
+    const p = params || {}; for (const [k, id] of [[p.kind, p.id], [p.kind, p.obj?.id], [p.kind, p.copy], [p.base?.kind, p.base?.id]]) if (id && has(KINDS, k) && closed(user, k, this.eng.get(k, id))) fail('Выплаты сотрудникам видят директор и бухгалтерия', { code: 'rights' });
+    return f.call(this, p, user);
   }
 
   // ————— подготовка данных для показа —————
@@ -171,7 +173,8 @@ const FROM = {
   'downtime>repair'(o, b) { Object.assign(o, { eq: b.eq, type: 'fix', what: b.note }); },
   'employee>payout'(o, b, eng) { Object.assign(o, { employee: b.id, article: eng.article('3350') || o.article, sum: Math.max(0, -eng.ledger.balance('3350', { employee: b.id }).v) || null, purpose: 'Зарплата' }); },
   'account>cashmove'(o, b) { o.from = b.id; },
-  'payout>payout'(o, b) { Object.assign(o, { partner: b.partner, contract: b.contract, employee: b.employee, article: b.article, sum: b.sum, account: b.account, purpose: b.purpose }); },
+  'payout>payout'(o, b) { Object.assign(o, { partner: b.partner, contract: b.contract, employee: b.employee, article: b.article, tax: b.tax, staff: clone(b.staff), sum: b.sum, account: b.account, purpose: b.purpose }); },
+  'salary>payout'(o, b, eng) { const who = new Set(b.lines.map(x => x.employee)); Object.assign(o, { partner: null, article: eng.article('3350') || o.article, salary: b.id, staff: staffDue(eng).filter(x => who.has(x.employee)), purpose: `Зарплата за ${fmonth(b.date)}` }); if (!o.staff.length) fail('По этой ведомости всем уже выплачено'); },
   'price>price'(o, b) { Object.assign(o, { m1: b.m1, m2: b.m2, m3: b.m3, lines: clone(b.lines) }); },
 };
 
@@ -234,12 +237,10 @@ function freeEq(o, eng) {
 const FILL = {
   inventory: { stock(o, eng) { const at = eng.stockAt(o.date, o.wh, o.id ? { kind: 'inventory', id: o.id } : null), old = new Map(o.lines.map(x => [x.item, x.fact])); o.lines = [...at].filter(([, q]) => Math.abs(q) > 0.0005).map(([item, book]) => ({ item, book, fact: old.get(item) ?? null })).sort((a, b) => cmp(eng.name('item', a.item), eng.name('item', b.item))); } },
   salary: {
-    staff(o, eng) {
-      const m = String(o.date).slice(0, 7), vol = o.m3 || r3(sum(eng.list('output', x => x.posted && x.date.slice(0, 7) === m), x => x.vol)); o.m3 = vol;
-      const old = new Map(o.lines.map(x => [x.employee, x]));
-      o.lines = eng.list('employee', e => !(e.fired && e.fired < m + '-01') && !(e.hired && e.hired > monthEnd(o.date))).sort((a, b) => cmp(a.dept, b.dept) || cmp(a.name, b.name)).map(e => { const p = old.get(e.id) || {}, days = p.days ?? o.work ?? 22; const base = e.pay === 'day' ? (e.rate || 0) * days : e.pay === 'piece' ? (e.rate || 0) * vol : (e.rate || 0) * Math.min(1, days / (o.work || 22)); return { employee: e.id, days, base: r2(Math.round(base)), bonus: p.bonus || 0, hold: p.hold || 0 }; });
-    },
+    staff(o, eng) { Object.assign(o, staffPay(eng, o)); if (!o.lines.length) fail('Заполнять нечего: у сотрудников нет ставок. Впишите их в справочнике «Сотрудники».'); if (o.mode !== 'flat') for (const x of o.lines) Object.assign(x, yearBefore(eng, o, x.employee)); },
   },
+  tabel: { sched(o, eng) { fillTabel(eng, o); if (!o.lines.length) fail('Некого добавить: все сотрудники уже в табелях этого месяца'); } },
+  payout: { due(o, eng) { const b = eng.get('salary', o.salary), who = b && new Set(b.lines.map(x => x.employee)); o.staff = staffDue(eng).filter(x => !who || who.has(x.employee)); if (!o.staff.length) fail('Сейчас никому не должны'); } },
   payin: {
     fifo(o, eng) {
       if (!o.partner) fail('Сначала выберите клиента'); let left = o.sum || 0; o.order = null; o.lines = [];
@@ -255,6 +256,12 @@ const FILL = {
 };
 
 // ————— кнопки процесса —————
+/** Налоги ведомости: сколько начислено по каждому и сколько ещё не оформлено платежами. */
+function taxesOf(o, eng) {
+  const pays = eng.linked('salary', o.id, 'payout').filter(x => x.state !== 'no' && x.acc === '3190'), has = k => sum(pays.filter(x => (x.tax || 'flat') === k), x => x.sum);
+  const all = o.mode === 'flat' ? [['flat', r2(o.taxSum + o.hold)]] : [...TAXES.map(([k]) => [k, r2(sum(o.lines, x => x[k]))]), ['hold', o.hold]];
+  return all.filter(x => x[1] > 0).map(([k, v]) => ({ k, sum: v, left: r2(v - has(k)) }));
+}
 const ACT = {
   deal: {
     toOrder(o, a, eng, user) {
@@ -295,6 +302,15 @@ const ACT = {
     plan: (o, a, eng, user) => { if (o.posted) fail('Сначала отмените проведение'); return eng.patch('shipment', o.id, { state: 'plan' }, { user, action: 'state' }); },
     cancel: (o, a, eng, user) => { if (o.posted) fail('Сначала отмените проведение'); return eng.patch('shipment', o.id, { state: 'cancel' }, { user, action: 'state' }); },
     deliv: (o, a, eng, user) => eng.patch('shipment', o.id, { state: 'deliv', taker: a.taker || o.taker }, { user, action: 'state' }),
+  },
+  salary: {
+    payroll: o => ({ open: { kind: 'payout', base: { kind: 'salary', id: o.id } } }),
+    /** Отдельный платёж на каждый налог: у них разные получатели и коды. Уже созданные не дублируем. */
+    paytax(o, a, eng, user) {
+      if (!o.posted) fail('Сначала проведите начисление'); const article = eng.article('3190'); if (!article) fail('Заведите статью движения денег «Налоги и отчисления с зарплаты»'); let n = 0;
+      eng.atomic(() => { for (const { k, left } of taxesOf(o, eng)) if (left >= 1) { eng.save('payout', { date: today(), due: taxTill(o.date), article, account: eng.org?.acc || null, tax: k === 'flat' ? null : k, sum: left, salary: o.id, who: user.id, purpose: `${k === 'flat' ? 'Налоги и отчисления с зарплаты' : taxName(k)} за ${fmonth(o.date)}` }, { user }); n++; } });
+      if (!n) fail('Платежи по всем налогам этой ведомости уже созданы'); return o;
+    },
   },
   payout: {
     approve: (o, a, eng, user) => { tell(eng, 'payout', o, `Платёж ${o.no} на ${money(o.sum)} согласован`, { user, to: [o._by, ...eng.list('user', u => u.role === 'accountant').map(u => u.id)], auto: true }); return eng.patch('payout', o.id, { state: 'ok' }, { user, action: 'state' }); },
@@ -382,7 +398,27 @@ const PANEL = {
     const from = addDays(today(), -30), down = e.linked('equipment', o.id, 'downtime').filter(x => x.date >= from), nx = nextService(o, e);
     return [{ title: 'За 30 дней', rows: [row('Простои, часов', sum(down, x => x.mins) / 60, 'n'), ...(nx ? [row('Следующее ТО', nx, 'd', nx < today() ? 'bad' : null)] : [])] }, ...links('Ремонты и ТО', e.linked('equipment', o.id, 'repair').sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 8), x => ({ kind: 'repair', id: x.id, text: docTitle('repair', x), state: ['repair', x.state] }))];
   },
-  employee(o, e, user) { return sees(user, 'salary') ? [{ title: 'Расчёты', rows: [row('К выплате', -e.ledger.balance('3350', { employee: o.id }).v, 'm')] }] : []; },
+  employee(o, e, user) {
+    const m = monthOf(today()), n = monthDays(m), y = m.slice(0, 4), norm = normOf(o, m, e.org), r = [], vac = sum(e.list('tabel', t => t.date.slice(0, 4) === y), t => sum(t.lines.filter(x => x.employee === o.id), x => parseMarks(x.m, monthDays(monthOf(t.date))).filter(c => c === 'О').length));
+    if (sees(user, 'salary')) {
+      const got = e.linked('employee', o.id, 'salary').filter(d => d.posted).sort((a, b) => cmp(b.date, a.date)).slice(0, 6);
+      r.push({ title: 'Расчёты', rows: [row('К выплате', -e.ledger.balance('3350', { employee: o.id }).v, 'm'), row('Средний заработок за день', avgDay(e, o, m), 'm')] });
+      if (got.length) r.push({ title: 'Начисления', links: got.map(d => { const x = d.lines.find(l => l.employee === o.id); return { kind: 'salary', id: d.id, text: cap(fmonth(d.date)), sub: `${money(x.gross ?? x.base + x.bonus)} → на руки ${money(x.sum)}` }; }) });
+    }
+    if (can(user, 'tabel')) r.push({ title: 'Рабочее время', rows: [row(`Норма на ${fmonth(m)}, смен`, norm, 'i'), row(`Отпуск в ${y} году, дней`, vac, 'i')] }); return r;
+  },
+  salary(o, e, user) {
+    const R = payRates(e.org, o.date), flat = o.mode === 'flat', t = taxesOf(o, e), tabs = e.list('tabel', x => monthOf(x.date) === monthOf(o.date)), pays = e.linked('salary', o.id, 'payout').sort((a, b) => cmp(a.due || a.date, b.due || b.date) || cmp(a.no, b.no)), r = [];
+    if (!flat && !R.known) r.push({ title: 'Проверьте ставки', tone: 'warn', note: `На ${R.year} год МРП, минимальная зарплата и ставки в программу не внесены — взяты за ${R.from} год. Впишите их в настройках завода, в таблице «Налоги с зарплаты по годам».`, open: { kind: 'org', id: 'main' }, openLabel: 'Открыть настройки' });
+    r.push({ title: `Налоги: заплатить до ${fdate(taxTill(o.date))}`, rows: [...t.map(x => row(x.k === 'flat' ? 'Одной суммой' : taxName(x.k), x.sum, 'm')), row('Всего', sum(t, x => x.sum), 'm')] });
+    if (!flat) r.push({ title: 'Как посчитано', rows: [row('МРП', R.mrp, 'm'), row('Минимальная зарплата', R.mzp, 'm'), row('Вычет в месяц', R.ded * R.mrp, 'm'), row('Рабочих дней (пятидневка)', workDays(e.org, monthOf(o.date)), 'i')] });
+    r.push(tabs.length ? { title: 'Табели месяца', links: tabs.map(x => ({ kind: 'tabel', id: x.id, text: docTitle('tabel', x), sub: `смен ${fmt(x.days)}, часов ${fmt(x.hours)}` })) } : { title: 'Табель', note: 'Табеля за этот месяц нет — отработанные дни взяты по графику каждого сотрудника.' });
+    if (pays.length) r.push({ title: 'Платежи по ведомости', links: pays.map(x => ({ kind: 'payout', id: x.id, text: x.purpose || docTitle('payout', x), sub: money(x.sum), state: ['payout', x.state] })) }); return r;
+  },
+  tabel(o, e, user) {
+    const m = monthOf(o.date), sal = can(user, 'salary') ? e.list('salary', x => monthOf(x.date) === m) : [];
+    return [{ title: `Норма: ${fmonth(m)}`, rows: [row('Рабочих дней', workDays(e.org, m), 'i'), row('Часов при пятидневке', workDays(e.org, m) * 8, 'i'), row('Рабочих дней при шестидневке', workDays(e.org, m, 6), 'i')] }, ...links('Начисление зарплаты', sal, x => ({ kind: 'salary', id: x.id, text: docTitle('salary', x), sub: money(x.total) }))];
+  },
   account(o, e) { return [{ title: 'Сейчас', rows: [row('Остаток', VCOL.account.bal(o, e), 'm')] }]; },
   purchase(o, e) { return links('Поступления', e.linked('purchase', o.id, 'receipt'), x => ({ kind: 'receipt', id: x.id, text: docTitle('receipt', x), sub: money(x.total) })); },
   payout(o, e) { if (!o.partner) return []; const v = -e.ledger.balance('3310', { partner: o.partner }).v; return [{ title: 'Поставщик сейчас', rows: [v >= 0 ? row('Мы должны', v, 'm') : row('Наш аванс', -v, 'm')], open: { kind: 'partner', id: o.partner }, openLabel: 'Карточка' }]; },
@@ -403,7 +439,7 @@ const API = {
     let rows = [];
     const src = where.partner ? e.linked('partner', where.partner, kind) : e.all(kind);
     for (const o of src) {
-      if (!!o._del !== !!del) continue;
+      if (!!o._del !== !!del || closed(user, kind, o)) continue;
       if (kind === 'org') continue;
       if (from && o.date < from) continue; if (to && o.date > to) continue;
       if (mine && (o.manager ?? o.who) !== user.id) continue;
@@ -429,7 +465,7 @@ const API = {
     need(user, kind);
     const e = this.eng, tokens = norm(q).split(' ').filter(Boolean).map(x => /^[\d+()-]{4,}$/.test(x) ? digits(x) || x : x), F = Object.entries(filter).filter(([, v]) => v != null && v !== '');
     const src = filter.partner ? e.linked('partner', filter.partner, kind) : e.all(kind), rows = [];
-    for (const o of src) { if (o._del || o.off || o.closed) continue; if (!F.every(([k, v]) => Array.isArray(v) ? v.includes(o[k]) : o[k] === v)) continue; if (tokens.length && !this.match(kind, o, tokens)) continue; rows.push(o); }
+    for (const o of src) { if (o._del || o.off || o.closed || closed(user, kind, o)) continue; if (!F.every(([k, v]) => Array.isArray(v) ? v.includes(o[k]) : o[k] === v)) continue; if (tokens.length && !this.match(kind, o, tokens)) continue; rows.push(o); }
     const doc = KINDS[kind].type === 'doc';
     rows.sort((a, b) => doc ? (a.date < b.date ? 1 : a.date > b.date ? -1 : (a.no < b.no ? 1 : -1)) : cmp(titleOf(kind, a), titleOf(kind, b)));
     return { total: rows.length, rows: rows.slice(0, limit).map(o => ({ id: o.id, name: this.refName(kind, o.id), sub: SUB[kind]?.(o, e, user) || '' })) };
@@ -472,7 +508,7 @@ const API = {
     const out = [], seen = new Set();
     const up = (k, x) => { const r = []; for (const [f, F] of Object.entries(KINDS[k].fields)) if (F.t === 'r' && KINDS[F.ref].type === 'doc' && x[f]) { const y = e.get(F.ref, x[f]); if (y) r.push({ kind: F.ref, o: y }); } return r; };
     let root = { kind, o }; for (let i = 0; i < 6; i++) { const u = up(root.kind, root.o)[0]; if (!u) break; root = u; }
-    const walk = (k, x, d) => { const key = k + ':' + x.id; if (seen.has(key) || d > 6 || out.length > 200) return; seen.add(key); if (can(user, k)) out.push({ kind: k, id: x.id, depth: d, text: docTitle(k, x), sub: sumOf(k, x), posted: KINDS[k].posts ? x.posted : null, state: KINDS[k].stateField ? [k, x[KINDS[k].stateField]] : null, cur: k === kind && x.id === id }); const kids = e.linked(k, x.id).filter(y => KINDS[y.kind].type === 'doc').sort((a, b) => a.o.date < b.o.date ? -1 : a.o.date > b.o.date ? 1 : a.o._at < b.o._at ? -1 : 1); for (const y of kids) walk(y.kind, y.o, d + 1); };
+    const walk = (k, x, d) => { const key = k + ':' + x.id; if (seen.has(key) || d > 6 || out.length > 200) return; seen.add(key); if (can(user, k) && !closed(user, k, x)) out.push({ kind: k, id: x.id, depth: d, text: docTitle(k, x), sub: sumOf(k, x), posted: KINDS[k].posts ? x.posted : null, state: KINDS[k].stateField ? [k, x[KINDS[k].stateField]] : null, cur: k === kind && x.id === id }); const kids = e.linked(k, x.id).filter(y => KINDS[y.kind].type === 'doc').sort((a, b) => a.o.date < b.o.date ? -1 : a.o.date > b.o.date ? 1 : a.o._at < b.o._at ? -1 : 1); for (const y of kids) walk(y.kind, y.o, d + 1); };
     walk(root.kind, root.o, 0); if (!seen.has(kind + ':' + id)) walk(kind, o, 0);
     return { rows: out };
   },
@@ -523,10 +559,10 @@ const SUB = {
   partner: (o, e, u) => { const s = can(u, 'payin') || can(u, 'order') ? e.settle(o.id) : null; return [o.bin, s && s.debt ? 'долг ' + money(s.debt) : s && s.adv ? 'аванс ' + money(s.adv) : null].filter(Boolean).join(' · '); },
   order: (o, e) => `${e.name('partner', o.partner)} · ${qty(o.vol)} м³ · ${optLabel(KINDS.order.fields.state, o.state)}`,
   shipment: (o, e) => `${e.name('partner', o.partner)} · ${qty(o.vol)} м³`, deal: (o, e) => `${e.name('partner', o.partner) || o.contact || ''} · ${optLabel(KINDS.deal.fields.stage, o.stage)}`,
-  payin: (o, e) => `${e.name('partner', o.partner)} · ${money(o.sum)}`, payout: (o, e) => `${e.name('partner', o.partner) || e.name('employee', o.employee)} · ${money(o.sum)}`, purchase: (o, e) => e.name('partner', o.partner), receipt: (o, e) => `${e.name('partner', o.partner)} · ${money(o.total)}`,
+  payin: (o, e) => `${e.name('partner', o.partner)} · ${money(o.sum)}`, payout: (o, e) => `${e.name('partner', o.partner) || e.name('employee', o.employee) || (o.staff?.length ? `Зарплата, ${o.staff.length} чел.` : o.tax ? taxName(o.tax) : e.name('article', o.article))} · ${money(o.sum)}`, purchase: (o, e) => e.name('partner', o.partner), receipt: (o, e) => `${e.name('partner', o.partner)} · ${money(o.total)}`,
   contract: (o, e) => e.name('partner', o.partner), batch: o => `${qty(o.vol)} м³`, output: o => `${qty(o.vol)} м³`, load: (o, e) => e.name('equipment', o.eq), employee: o => o.post || '', vehicle: o => o.model || '', item: (o, e) => { if (o.type === 'service') return 'Услуга' + (o.price ? ' · ' + money(o.price) : ''); const st = e.stockNow().get(o.id); return `${optLabel(KINDS.item.fields.type, o.type)} · свободно ${qty(st?.free || 0)} ${o.unit || ''}`; },
 };
 Service.prototype.entry = function (x) {
-  const e = this.eng, an = (acc, a) => (ACC[acc].dims.length ? ACC[acc].dims : []).map(d => d === 'wh' ? e.name('warehouse', a.wh) : d === 'order' ? (a.order ? 'заказ ' + (e.get('order', a.order)?.no || '') : '') : d === 'contract' ? (a.contract ? 'дог. ' + e.name('contract', a.contract) : '') : d === 'item' ? (a.item === 'deliv' ? 'Доставка' : e.name('item', a.item)) : e.name(d, a[d])).filter(Boolean).join(', ') || a.text || '';
+  const e = this.eng, an = (acc, a) => (ACC[acc].dims.length ? ACC[acc].dims : []).map(d => d === 'wh' ? e.name('warehouse', a.wh) : d === 'order' ? (a.order ? 'заказ ' + (e.get('order', a.order)?.no || '') : '') : d === 'contract' ? (a.contract ? 'дог. ' + e.name('contract', a.contract) : '') : d === 'item' ? (a.item === 'deliv' ? 'Доставка' : e.name('item', a.item)) : d === 'tax' ? taxName(a.tax) : e.name(d, a[d])).filter(Boolean).join(', ') || a.text || '';
   return { date: x.date, kind: x.kind, id: x.id, doc: x.kind === 'close' ? 'Закрытие месяца' : docTitle(x.kind, e.get(x.kind, x.id)), dr: x.dr, cr: x.cr, drName: ACC[x.dr].name, crName: ACC[x.cr].name, drAn: an(x.dr, x.a), crAn: an(x.cr, x.b), q: x.q, v: x.v, text: x.a.text || (x.a.article ? e.name('article', x.a.article) : '') };
 };

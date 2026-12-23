@@ -6,6 +6,8 @@ import { recipeOf } from './rules.js';
 import { sees } from './rights.js';
 import { kpi, table, C } from './kit.js';
 import { vatIssues, usesEsf } from './reports-tax.js';
+import { payDue } from './reports-pay.js';
+import { payRates, taxName, yearBefore } from './pay.js';
 
 const BAD = 'bad', WARN = 'warn', INFO = 'info';
 const doc = (kind, o, sub, v) => ({ text: docTitle(kind, o), sub, v, open: { kind, id: o.id } });
@@ -72,6 +74,13 @@ export const CHECKS = [
     const m = addMonths(monthOf(today()), -1), op = e.openingDate(); if ((op && monthOf(op) > m) || !e.list('employee', x => x.rate && !x.fired).length || !e.list('salary', o => o.posted).length) return [];
     return e.list('salary', o => o.posted && monthOf(o.date) === m).length ? [] : [{ text: fmonth(m), open: { list: 'salary' } }];
   } },
+  { id: 'rates', level: WARN, secret: 'salary', title: 'Нет ставок налогов на новый год', why: 'МРП, минимальную зарплату и ставки государство меняет каждый год. Впишите их в настройках завода, в таблице «Налоги с зарплаты по годам», — до этого зарплата считается по прошлогодним.', run(e) {
+    if (!e.list('employee', x => x.rate && !x.fired).length) return []; const t = today(), y = Number(t.slice(0, 4)); return [y, ...(t.slice(5, 7) === '12' ? [y + 1] : [])].map(k => payRates(e.org, k + '-06-30')).filter(R => !R.known).map(R => ({ text: `${R.year} год`, sub: `взяты ставки за ${R.from} год`, open: { kind: 'org', id: 'main' } }));
+  } },
+  { id: 'paytax', level: WARN, secret: 'salary', title: 'Налоги с зарплаты просрочены', why: 'Срок — 25 число следующего месяца, дальше начисляют пеню. Если уже заплатили, внесите платёж и укажите в нём вид налога.', run(e) { return payDue(e).filter(x => x.till < today()).map(x => ({ text: `${taxName(x.tax)} за ${fmonth(x.m)}`, sub: `срок был ${fdate(x.till)}`, v: x.left, open: { report: 'payroll' } })); } },
+  { id: 'payrecalc', level: WARN, secret: 'salary', title: 'Подоходный налог посчитан по старым данным', why: 'После проведения ведомости поменяли зарплату за более ранний месяц того же года. Откройте ведомость и сохраните её ещё раз — налог с начала года пересчитается.', run(e) {
+    const y = today().slice(0, 4) - 1 + '-12-31'; return e.list('salary', o => o.posted && o.mode !== 'flat' && o.date > y && o.lines.some(x => { const b = yearBefore(e, o, x.employee); return Math.abs(b.yt - (x.yt || 0)) > 1 || Math.abs(b.ys - (x.ys || 0)) > 1; })).map(o => doc('salary', o, fmonth(o.date)));
+  } },
   { id: 'overpaid', level: WARN, secret: 'salary', title: 'Выплатили больше, чем начислили', why: 'Аванс выдан, а зарплата ещё не начислена, или сумма ошибочна.', run(e) { return [...e.ledger.balBy('3350', 'employee')].filter(([, x]) => x.v > 1).map(([id, x]) => ({ text: e.name('employee', id) || 'Сотрудник не указан', v: x.v, open: id ? { kind: 'employee', id } : { list: 'payout' } })); } },
   { id: 'late', level: INFO, title: 'Заказы просрочены больше месяца', why: 'Держат резерв и план производства. Отгрузите, перенесите срок или закройте.', run(e) { const lim = addDays(today(), -30); return e.list('order', o => o.state === 'work' && o.ship < lim).map(o => doc('order', o, `${e.name('partner', o.partner)}: срок был ${fdate(o.ship)}, осталось ${qty(e.shipped(o.id).left)} м³`, o.total)); } },
   { id: 'terms', level: INFO, title: 'Отсрочка без лимита', why: 'Клиент может набрать любой долг — программа его не остановит.', run(e) { return e.list('partner', p => p.terms === 'defer' && !p.limit && e.settle(p.id).debt > 0).map(p => ({ text: p.name, sub: 'долг сейчас', v: e.settle(p.id).debt, open: { kind: 'partner', id: p.id } })); } },
@@ -106,4 +115,4 @@ export const checkReport = {
     ] };
   },
 };
-const PASS = { balance: 'Баланс сходится', neg: 'Склад не уходил в минус', cash: 'Деньги не уходили в минус', opening: 'Начальные остатки введены', draft: 'Все документы проведены', cross: 'Оплаты лежат на своих договорах', payin: 'В оплатах указаны договоры', dupes: 'Дублей клиентов нет', nobin: 'У всех юрлиц есть БИН', price0: 'Во всех отгрузках есть цены', cost0: 'Себестоимость есть у всех продаж', recipe: 'У всей продукции есть рецептура', wip: 'Выпуск не отстаёт от заливок', asset: 'Основные средства совпадают с покупками', vat: 'Реквизиты для НДС заполнены', pallets: 'Поддоны сходятся', contract: 'Договоры действуют', cert: 'Сертификат действует', salary: 'Зарплата за прошлый месяц начислена', overpaid: 'Переплат сотрудникам нет', late: 'Сильно просроченных заказов нет', terms: 'У отсрочек есть лимиты', price: 'У всей продукции есть цена' };
+const PASS = { balance: 'Баланс сходится', neg: 'Склад не уходил в минус', cash: 'Деньги не уходили в минус', opening: 'Начальные остатки введены', draft: 'Все документы проведены', cross: 'Оплаты лежат на своих договорах', payin: 'В оплатах указаны договоры', dupes: 'Дублей клиентов нет', nobin: 'У всех юрлиц есть БИН', price0: 'Во всех отгрузках есть цены', cost0: 'Себестоимость есть у всех продаж', recipe: 'У всей продукции есть рецептура', wip: 'Выпуск не отстаёт от заливок', asset: 'Основные средства совпадают с покупками', vat: 'Реквизиты для НДС заполнены', pallets: 'Поддоны сходятся', contract: 'Договоры действуют', cert: 'Сертификат действует', salary: 'Зарплата за прошлый месяц начислена', rates: 'Ставки налогов с зарплаты внесены', paytax: 'Налоги с зарплаты уплачены в срок', payrecalc: 'Подоходный налог с начала года сходится', overpaid: 'Переплат сотрудникам нет', late: 'Сильно просроченных заказов нет', terms: 'У отсрочек есть лимиты', price: 'У всей продукции есть цена' };

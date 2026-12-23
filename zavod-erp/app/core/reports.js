@@ -5,21 +5,12 @@ import { KINDS, ACC, STAGES, LOST, SOURCES, DOWN, RES, optLabel, docTitle, itemA
 import { sees, can } from './rights.js';
 import { settle } from './ledger.js';
 import { remaining } from './service.js';
-import { P, C, kpi, table, sumRow, monthsOf, chart, period, inP, axis, series, acc, accq, openLink, name, mgrOf, headOf, groupOf } from './kit.js';
+import { P, C, kpi, table, sumRow, monthsOf, chart, period, inP, axis, series, acc, accq, openLink, name, mgrOf, headOf, groupOf, taxDue } from './kit.js';
 import { TAX } from './reports-tax.js';
 import { checkReport } from './check.js';
+import { PAY, payDue } from './reports-pay.js';
+import { taxName } from './pay.js';
 export { period };
-
-/** Начисленный и не уплаченный налог по периодам. Платежи закрывают старые периоды первыми; input — счёт, который его уменьшает. */
-function taxDue(e, tax, input, per, planned = 0) {
-  const m = new Map(), put = (d, v) => m.set(per(d), (m.get(per(d)) || 0) + v), r = []; let paid = planned, carry = 0;
-  for (const x of e.ledger.entries) {
-    if (x.cr === tax) put(x.date, x.v); if (x.dr === tax) { if (x.cr === '1030' || x.cr === '1010') paid += x.v; else put(x.date, -x.v); }
-    if (input && x.dr === input) put(x.date, -x.v); if (input && x.cr === input) put(x.date, x.v);
-  }
-  for (const [k, v] of [...m].sort((a, b) => cmp(a[0], b[0]))) { let d = v + carry; carry = 0; if (d < 0) { carry = d; continue; } const z = Math.min(d, paid); paid -= z; d = r2(d - z); if (d >= 1) r.push({ k, left: d }); }
-  return r;
-}
 
 export const REPORTS = {
   sales: {
@@ -342,7 +333,7 @@ const byEq = by(downs, d => d.eq + '|' + d.why);
     title: 'Платёжный календарь', about: 'Сколько денег придёт и уйдёт в ближайшие недели и хватит ли их.',
     params: [{ name: 'days', label: 'Дней вперёд', t: 'e', opts: [['14', '2 недели'], ['30', 'Месяц'], ['60', 'Два месяца'], ['90', 'Три месяца']], def: '30' }],
     run(e, p) {
-      const t = today(), days = Number(p.days || 30), end = addDays(t, days), rows = [], late = [], wait = new Map(), waitAcc = {};
+      const t = today(), days = Number(p.days || 30), end = addDays(t, days), rows = [], late = [], wait = new Map(), waitAcc = {}, waitTax = {};
       const cash = sum([...e.ledger.balBy('1030', 'account').values(), ...e.ledger.balBy('1010', 'account').values()], x => x.v), soon = d => !d || d < t ? t : d;
       for (const pt of e.list('partner')) {
         const s = e.settle(pt.id); if (s.over) late.push({ name: pt.name, since: s.oldest, days: diffDays(s.oldest, t), v: s.over, _open: openLink('partner', pt.id), _tone: 'bad' });
@@ -351,14 +342,14 @@ const byEq = by(downs, d => d.eq + '|' + d.why);
       for (const o of e.list('order', o => o.state === 'work')) { const paid = e.paid(o.partner).get(o.id) || 0, need = r2(o.pay - paid - sum(e.settle(o.partner).lots.filter(l => l.order === o.id), l => l.left)); if (need > 1 && e.terms(o.partner, o.contract).terms === 'prepay') rows.push({ date: soon(o.ship), what: `Предоплата: ${name(e, 'partner', o.partner)}`, doc: `Заказ ${o.no}`, inn: need, out: 0, sure: 'ожидаем', _open: openLink('order', o.id) }); }
       // Заявка на платёж уже закрывает долг, поэтому сам долг второй раз не показываем
       for (const x of e.list('payout', x => !x.posted && ['req', 'ok'].includes(x.state))) {
-        const ac = e.get('article', x.article)?.acc; if (ac === '3310' && x.partner) acc(wait, x.partner, x.sum); else if (ac) waitAcc[ac] = (waitAcc[ac] || 0) + x.sum;
-        rows.push({ date: soon(x.due || x.date), what: `Платёж: ${name(e, 'partner', x.partner) || name(e, 'employee', x.employee) || name(e, 'article', x.article)}`, doc: x.no, inn: 0, out: x.sum, sure: x.state === 'ok' ? 'согласован' : 'ждёт согласования', _open: openLink('payout', x.id) });
+        const ac = e.get('article', x.article)?.acc; if (ac === '3310' && x.partner) acc(wait, x.partner, x.sum); else if (ac === '3190') waitTax[x.tax || ''] = (waitTax[x.tax || ''] || 0) + x.sum; else if (ac) waitAcc[ac] = (waitAcc[ac] || 0) + x.sum;
+        rows.push({ date: soon(x.due || x.date), what: `Платёж: ${name(e, 'partner', x.partner) || name(e, 'employee', x.employee) || (x.tax ? taxName(x.tax) : '') || name(e, 'article', x.article)}`, doc: x.no, inn: 0, out: x.sum, sure: x.state === 'ok' ? 'согласован' : 'ждёт согласования', _open: openLink('payout', x.id) });
       }
       for (const pt of e.list('partner')) { let w = wait.get(pt.id) || 0; for (const l of e.owe(pt.id).lots) { const z = Math.min(w, l.left), left = r2(l.left - z); w = r2(w - z); if (left >= 1) rows.push({ date: soon(l.due), what: `Поставщик: ${pt.name}`, doc: docTitle(l.kind, e.get(l.kind, l.id)), inn: 0, out: left, sure: l.due < t ? 'срок прошёл' : 'по сроку', _open: openLink(l.kind, l.id), _tone: l.due < t ? 'warn' : null }); } }
       const sal = -sum([...e.ledger.balBy('3350', 'employee').values()], x => x.v) - (waitAcc[3350] || 0); if (sal > 1) rows.push({ date: t, what: 'Зарплата к выплате', doc: '', inn: 0, out: r2(sal), sure: 'начислена' });
       const quarter = d => `${d.slice(0, 4)}-${Math.ceil(d.slice(5, 7) / 3)}`, qEnd = k => `${k.slice(0, 4)}-${String(k.slice(5) * 3).padStart(2, '0')}`;
       for (const x of taxDue(e, '3130', '1420', quarter, waitAcc[3130])) rows.push({ date: soon(addMonths(qEnd(x.k), 2) + '-25'), what: `НДС за ${x.k.slice(5)} квартал`, doc: 'по данным на сегодня', inn: 0, out: x.left, sure: 'оценка' });
-      for (const x of taxDue(e, '3190', null, monthOf, waitAcc[3190])) rows.push({ date: soon(addMonths(x.k, 1) + '-25'), what: 'Налоги с зарплаты', doc: fmonth(x.k), inn: 0, out: x.left, sure: 'начислены' });
+      for (const x of payDue(e, waitTax)) rows.push({ date: soon(x.till), what: x.tax ? `Налоги с зарплаты: ${taxName(x.tax)}` : 'Налоги с зарплаты', doc: fmonth(x.m), inn: 0, out: x.left, sure: x.till < t ? 'срок прошёл' : 'начислены', _tone: x.till < t ? 'warn' : null });
       const list = rows.filter(x => x.date <= end).sort((a, b) => cmp(a.date, b.date) || b.inn - a.inn); let bal = cash, low = cash, lowDay = t; for (const r of list) { bal = r2(bal + r.inn - r.out); r.bal = bal; if (bal < low) { low = bal; lowDay = r.date; } if (bal < 0) r._tone = 'bad'; }
       const weeks = new Map(); for (const r of list) { const k = weekStart(r.date); const w = weeks.get(k) || [0, 0]; w[0] += r.inn; w[1] += r.out; weeks.set(k, w); }
       const wk = [...weeks].sort((a, b) => cmp(a[0], b[0])); late.sort((a, b) => b.v - a.v);
@@ -467,4 +458,4 @@ const byEq = by(downs, d => d.eq + '|' + d.why);
     },
   },
 };
-Object.assign(REPORTS, TAX, { check: checkReport });
+Object.assign(REPORTS, TAX, PAY, { check: checkReport });
